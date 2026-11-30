@@ -6,6 +6,8 @@
 -- with a local model (or Apple's model, or Claude). Settings live in
 -- ~/.config/dictation/config.json. The menu bar microphone and the
 -- floating pill that shows the level and timer are in dictation_ui.lua.
+-- The menu can also stop and start the background servers, pause the
+-- hotkey, and start Hammerspoon at login.
 --
 -- In ~/.hammerspoon/init.lua:   dictation = require("dictation").start()
 
@@ -45,6 +47,7 @@ local cfg
 local state = "idle" -- idle -> recording -> stopping -> processing -> idle
 local recTask, wavPath, startedAt, cancelled, maxTimer
 local menu, taps, hotkey, watchdog = nil, {}, nil, nil
+local transcriberDown = false -- last known: is the transcription server off?
 
 local function expand(path) return (path:gsub("^~", HOME)) end
 
@@ -55,16 +58,115 @@ local function loadConfig()
   return c
 end
 
-local TEXT_ICONS = { idle = "◦", recording = "●", stopping = "…", processing = "…" }
+-- Pausing turns the hotkey off until you unpause, across reloads.
+local function paused() return hs.settings.get("dictation.paused") == true end
+
+local TEXT_ICONS = { idle = "◦", paused = "◌", recording = "●", stopping = "…", processing = "…" }
 local function setState(s)
   state = s
   if not menu then return end
+  local look = (s == "idle" and paused()) and "paused" or s
+  menu:setTooltip(look == "paused" and "Dictation (paused)" or "Dictation")
   local ok, icon, template = false, nil, nil
-  if hasUI then ok, icon, template = pcall(ui.menuIcon, s) end
+  if hasUI then ok, icon, template = pcall(ui.menuIcon, look) end
   if ok and icon then
     menu:setIcon(icon, template)
   else
-    menu:setTitle(TEXT_ICONS[s])
+    menu:setTitle(TEXT_ICONS[look])
+  end
+end
+
+-- Background servers --------------------------------------------------------
+
+-- The launchd agents install.sh sets up. Whisper and Parakeet are the two
+-- transcription servers (only one runs at a time); llama is the cleanup model.
+local AGENT_DIR = HOME .. "/Library/LaunchAgents/"
+local TRANSCRIBERS = { "com.dictation.whisper-server", "com.dictation.parakeet-server" }
+local LLAMA = "com.dictation.llama-server"
+
+local function needsLlama()
+  return cfg.cleanup == nil or cfg.cleanup == "llama"
+end
+
+-- Reads launchd's view of the dictation agents: which are running (have a
+-- PID) and which are disabled (stopped from the menu, so they stay off
+-- after a restart).
+function M.servers()
+  local s = { running = {}, disabled = {} }
+  local list = hs.execute("launchctl list") or ""
+  for pid, label in list:gmatch("([%d%-]+)%s+%S+%s+(com%.dictation%.[%w%-]+)") do
+    if pid ~= "-" then s.running[label] = true end
+  end
+  local disabled = hs.execute("launchctl print-disabled gui/$(id -u)") or ""
+  for label, value in disabled:gmatch('"(com%.dictation%.[%w%-]+)"%s*=>%s*(%w+)') do
+    if value == "disabled" or value == "true" then s.disabled[label] = true end
+  end
+  s.transcriber = s.running[TRANSCRIBERS[1]] or s.running[TRANSCRIBERS[2]] or false
+  s.llama = s.running[LLAMA] or false
+  s.any = next(s.running) ~= nil
+  transcriberDown = not s.transcriber
+  return s
+end
+
+local function serverStatus(s)
+  if s.transcriber and (s.llama or not needsLlama()) then return "running" end
+  if not s.any then return "stopped" end
+  return s.transcriber and "cleanup model stopped" or "transcription stopped"
+end
+
+-- Runs launchctl for each agent in the background, then reports.
+local function runLaunchctl(script, labels, done)
+  local args = { "-c", script, "launchctl" } -- the labels become $1, $2...
+  for _, l in ipairs(labels) do table.insert(args, l) end
+  local task = hs.task.new("/bin/sh", function(_, _, err)
+    if err and #err > 0 then print("dictation: launchctl: " .. err) end
+    done(M.servers())
+  end, args)
+  if not task:start() then hs.alert.show("Dictation: couldn't run launchctl") end
+end
+
+-- Stop unloads each running agent, so KeepAlive can't bring it back, and
+-- disables it, so it stays off after a restart until you start it again.
+function M.stopServers()
+  local labels = {}
+  for label in pairs(M.servers().running) do table.insert(labels, label) end
+  table.sort(labels)
+  if #labels == 0 then hs.alert.show("Dictation servers are already stopped"); return end
+  runLaunchctl([[uid=$(id -u); for l; do launchctl bootout "gui/$uid/$l"; launchctl disable "gui/$uid/$l"; done]],
+    labels, function() hs.alert.show("Dictation servers stopped") end)
+end
+
+-- Start brings back the agents Stop disabled. If none are disabled, it
+-- starts the ones install.sh sets up: Whisper, and llama when the cleanup
+-- uses it.
+function M.startServers()
+  local s, labels = M.servers(), {}
+  for label in pairs(s.disabled) do
+    if hs.fs.attributes(AGENT_DIR .. label .. ".plist") then table.insert(labels, label) end
+  end
+  if #labels == 0 then
+    local wanted = {}
+    if not s.transcriber then table.insert(wanted, TRANSCRIBERS[1]) end
+    if needsLlama() and not s.llama then table.insert(wanted, LLAMA) end
+    for _, label in ipairs(wanted) do
+      if hs.fs.attributes(AGENT_DIR .. label .. ".plist") then table.insert(labels, label) end
+    end
+  end
+  table.sort(labels)
+  if #labels == 0 then hs.alert.show("Dictation: no server to start (run install.sh?)"); return end
+  runLaunchctl([[uid=$(id -u); for l; do launchctl enable "gui/$uid/$l"; ]] ..
+    [[launchctl bootstrap "gui/$uid" "$HOME/Library/LaunchAgents/$l.plist"; done]],
+    labels, function(after)
+      hs.alert.show(after.transcriber and "Dictation servers started"
+        or "Dictation: servers didn't start; see the Hammerspoon console")
+    end)
+end
+
+-- Says the transcription server is off: on the pill, or as an alert when
+-- the pill is turned off.
+local function tellStopped()
+  if overlay == NO_OVERLAY then
+    hs.alert.show("Dictation servers are stopped; start them from the microphone menu")
   end
 end
 
@@ -94,7 +196,7 @@ local function paste(text)
 end
 
 -- kind is what the overlay flashes before it hides: "done", "raw",
--- "failed", "empty", or nil to hide it straight away.
+-- "failed", "empty", "stopped", or nil to hide it straight away.
 local function finish(kind)
   overlay.finish(kind)
   if wavPath then os.remove(wavPath) end
@@ -109,7 +211,10 @@ local function transcribe()
   local task = hs.task.new("/bin/bash", function(code, out, err)
     if err and #err > 0 then print(err) end
     local kind = "empty"
-    if code ~= 0 then
+    if code ~= 0 and (err or ""):find("transcription server not reachable", 1, true) then
+      kind, transcriberDown = "stopped", true
+      tellStopped()
+    elseif code ~= 0 then
       kind = "failed"
       hs.alert.show("Dictation failed: see the Hammerspoon console")
     elseif out and #out > 0 then
@@ -155,12 +260,22 @@ local function onRecorderExit(_, _, err)
 end
 
 function M.startRecording()
-  if state ~= "idle" then return end
+  if state ~= "idle" or paused() then return end
+  -- Last we knew, the transcription server was off: check again before
+  -- saying so, since it may have been started from Terminal.
+  if transcriberDown and not M.servers().transcriber then
+    overlay.notice("stopped")
+    tellStopped()
+    return
+  end
   wavPath = string.format("%s/dictation-%d.wav",
     hs.fs.temporaryDirectory():gsub("/$", ""), hs.timer.absoluteTime())
   cancelled = false
+  -- The mic opens at its own rate (often 48 kHz) and the rate effect
+  -- resamples to the 16 kHz Whisper wants. Asking the device for 16 kHz
+  -- with -r makes sox warn that it can't.
   recTask = hs.task.new(cfg.rec_path, onRecorderExit, onRecorderOutput,
-    { "-S", "-c", "1", "-r", "16000", "-b", "16", wavPath })
+    { "-S", "-c", "1", "-b", "16", wavPath, "rate", "16k" })
   if not recTask:start() then
     hs.alert.show("Dictation: couldn't start " .. cfg.rec_path)
     finish()
@@ -222,7 +337,14 @@ local HOTKEY_NAMES = {
   { "rightctrl", "Right Control" }, { "rightshift", "Right Shift" }, { "fn", "Fn" },
 }
 
--- Built each time the menu opens, so the ticks match config.json.
+function M.setPaused(on)
+  hs.settings.set("dictation.paused", on)
+  if on and state == "recording" then M.stopRecording(true) end
+  setState(state)
+end
+
+-- Built each time the menu opens, so the ticks match config.json and the
+-- server status is current.
 local function settingsMenu()
   local cleanup, hotkeys = {}, {}
   local current = cfg.cleanup or "llama"
@@ -244,7 +366,16 @@ local function settingsMenu()
   if not cfg.hotkey.modifier then
     table.insert(hotkeys, { title = "Your shortcut in config.json", checked = true, disabled = true })
   end
+  local servers = M.servers()
+  local status = serverStatus(servers)
+  local launchAtLogin = hs.autoLaunch()
   return {
+    { title = "Servers: " .. status, disabled = true },
+    { title = "Stop servers", disabled = not servers.any, fn = M.stopServers },
+    { title = "Start servers", disabled = status == "running", fn = M.startServers },
+    { title = "Pause dictation", checked = paused(), fn = function() M.setPaused(not paused()) end },
+    { title = "Launch at login", checked = launchAtLogin, fn = function() hs.autoLaunch(not launchAtLogin) end },
+    { title = "-" },
     { title = "Cleanup", menu = cleanup },
     { title = "Hotkey", menu = hotkeys },
     { title = "Sounds", checked = cfg.sounds, fn = function() M.set("sounds", tostring(not cfg.sounds)) end },
@@ -292,9 +423,9 @@ function M.start()
   overlay = (cfg.overlay and hasUI) and ui or NO_OVERLAY
   overlay.configure(cfg.overlay_position)
   menu = hs.menubar.new()
-  menu:setTooltip("Dictation")
   menu:setMenu(settingsMenu)
   setState("idle")
+  M.servers()
   if cfg.hotkey.modifier then
     bindModifier(cfg.hotkey.modifier)
   else

@@ -3,6 +3,7 @@
 -- works. A floating pill shows what dictation is doing. While you hold the key it shows a red dot, a live audio level and
 -- a timer. Then it says "Working" while it transcribes and cleans up, and
 -- flashes "Done", "Raw text", "No speech" or "Failed" before it fades out.
+-- If the servers are stopped, a press only flashes "Servers stopped".
 --
 -- It is a plain hs.canvas with no mouse handler, so clicks pass through it
 -- and it never takes focus. The level comes from sox's own progress meter,
@@ -19,8 +20,11 @@ local COLORS = {
   raw       = { red = 1, green = 0.75, blue = 0.2 },
   failed    = { red = 1, green = 0.27, blue = 0.23 },
   empty     = { white = 0.7 },
+  stopped   = { white = 0.7 },
 }
-local LABELS = { done = "Done", raw = "Raw text", failed = "Failed", empty = "No speech" }
+local LABELS = { done = "Done", raw = "Raw text", failed = "Failed", empty = "No speech",
+                 stopped = "Servers stopped" }
+local WIDE = { stopped = true } -- labels too long for the space beside the bars
 
 local canvas, ticker, hideTimer
 local position = "bottom"
@@ -73,6 +77,10 @@ local function build()
 end
 
 local function setText(t) canvas:elementAttribute(3 + BARS, "text", t) end
+local function hideBars()
+  for i = 1, BARS do canvas:elementAttribute(2 + i, "fillColor", { white = 1, alpha = 0 }) end
+  canvas:elementAttribute(3 + BARS, "frame", { x = 34, y = 9, w = W - 44, h = 24 })
+end
 local function setDot(color) canvas:elementAttribute(2, "fillColor", color) end
 local function setBars(heights)
   for i = 1, BARS do
@@ -124,15 +132,26 @@ function M.working()
   setText("Working")
 end
 
--- kind: "done", "raw", "failed", "empty", or nil to just hide.
+-- kind: "done", "raw", "failed", "empty", "stopped", or nil to just hide.
 function M.finish(kind)
   if not canvas then return end
   stopTimers()
   if not LABELS[kind] then M.hide(); return end
   setDot(COLORS[kind])
   setBars({})
+  if WIDE[kind] then hideBars() end
   setText(LABELS[kind])
-  hideTimer = hs.timer.doAfter(kind == "failed" and 2 or 0.8, M.hide)
+  hideTimer = hs.timer.doAfter((kind == "failed" or kind == "stopped") and 2 or 0.8, M.hide)
+end
+
+-- Flashes a message without recording, e.g. "stopped" when a press finds
+-- the servers off.
+function M.notice(kind)
+  stopTimers()
+  if canvas then canvas:delete() end
+  canvas = build()
+  canvas:show()
+  M.finish(kind)
 end
 
 function M.hide()
@@ -140,10 +159,11 @@ function M.hide()
   if canvas then canvas:delete(0.2); canvas = nil end
 end
 
--- Menu bar icons, drawn once: a microphone 18 points high. The idle one is
--- a template, so macOS colours it to match a light or dark menu bar.
-local function drawMic(color)
-  local ink = color or { white = 0 }
+-- Menu bar icons, drawn once: a microphone 18 points high. The idle and
+-- paused ones are templates, so macOS colours them to match a light or dark
+-- menu bar; paused is the idle outline, faded.
+local function drawMic(color, alpha)
+  local ink = color or { white = 0, alpha = alpha or 1 }
   local c = hs.canvas.new({ x = 0, y = 0, w = 18, h = 18 })
   c[1] = { type = "rectangle", action = color and "fill" or "stroke", strokeWidth = 1.5,
            fillColor = ink, strokeColor = ink, roundedRectRadii = { xRadius = 3, yRadius = 3 },
@@ -158,9 +178,11 @@ end
 local icons
 -- Returns the icon for a dictation state and whether it's a template.
 function M.menuIcon(state)
-  icons = icons or { idle = drawMic(nil), recording = drawMic(COLORS.recording),
-                     working = drawMic(COLORS.working) }
-  if state == "idle" or state == "recording" then return icons[state], state == "idle" end
+  icons = icons or { idle = drawMic(nil), paused = drawMic(nil, 0.35),
+                     recording = drawMic(COLORS.recording), working = drawMic(COLORS.working) }
+  if icons[state] and state ~= "working" then
+    return icons[state], state == "idle" or state == "paused"
+  end
   return icons.working, false
 end
 

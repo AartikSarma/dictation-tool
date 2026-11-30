@@ -7,6 +7,33 @@ local tasks, taps, timers, pasted, keystrokes, alerts, menus = {}, {}, {}, {}, {
 local clipboard = { ["public.utf8-plain-text"] = "old clipboard" }
 local configJSON = { hotkey = { modifier = "rightalt" }, sounds = false }
 
+-- A fake launchd: which agents are running and which are disabled, and
+-- the launchctl commands the menu runs.
+local launchd = {
+  running = { ["com.dictation.whisper-server"] = 812, ["com.dictation.llama-server"] = 813 },
+  disabled = {},
+}
+local installed = { ["com.dictation.whisper-server"] = true, ["com.dictation.llama-server"] = true }
+local executed, settings, autoLaunch = {}, {}, false
+local function fakeExecute(cmd)
+  table.insert(executed, cmd)
+  if cmd == "launchctl list" then
+    local out = "PID\tStatus\tLabel\n-\t0\tcom.apple.something\n"
+    for _, label in ipairs({ "com.dictation.whisper-server", "com.dictation.llama-server",
+                             "com.dictation.parakeet-server" }) do
+      if launchd.running[label] then
+        out = out .. launchd.running[label] .. "\t0\t" .. label .. "\n"
+      end
+    end
+    return out
+  elseif cmd:find("print%-disabled") then
+    local out = "disabled services = {\n\t\"com.apple.other\" => disabled\n"
+    for label in pairs(launchd.disabled) do out = out .. '\t"' .. label .. '" => disabled\n' end
+    return out .. "}\n"
+  end
+  return ""
+end
+
 local function newTask(path, callback, stream, args)
   if type(stream) ~= "function" then stream, args = nil, stream end
   local t = { path = path, callback = callback, stream = stream, args = args, interrupted = false }
@@ -63,12 +90,19 @@ hs = {
     doAfter = function(secs, fn) return newTimer(fn, secs) end,
     doEvery = function(secs, fn) return newTimer(fn, secs) end,
   },
-  fs = { temporaryDirectory = function() return "/private/tmp/user/" end, attributes = function() return nil end },
+  fs = { temporaryDirectory = function() return "/private/tmp/user/" end,
+         attributes = function(path)
+           local label = path:match("LaunchAgents/(.-)%.plist$")
+           if label and installed[label] then return { mode = "file" } end
+           return nil
+         end },
+  settings = { get = function(k) return settings[k] end, set = function(k, v) settings[k] = v end },
+  autoLaunch = function(v) if v ~= nil then autoLaunch = v end; return autoLaunch end,
   menubar = { new = function()
     local m = {
       setTitle = function(self, t) self.title = t end,
       setIcon = function(self, img, template) self.icon, self.template = img, template end,
-      setTooltip = function() end, delete = function() end,
+      setTooltip = function(self, t) self.tooltip = t end, delete = function() end,
       setMenu = function(self, m) self.menu = m end,
     }
     table.insert(menus, m)
@@ -94,7 +128,7 @@ hs = {
     keyStroke = function(mods, key) table.insert(keystrokes, mods[1] .. "+" .. key) end,
   },
   hotkey = { bind = function() return { delete = function() end } end },
-  execute = function() end,
+  execute = fakeExecute,
   canvas = { new = newCanvas, windowLevels = { overlay = 102 } },
   screen = { mainScreen = function()
     return { frame = function() return { x = 0, y = 25, w = 1440, h = 875 } end }
@@ -120,9 +154,10 @@ check("taps started", taps.flagsChanged.enabled and taps.keyDown.enabled)
 pressRightOption()
 check("press starts recording", d._state() == "recording")
 local rec = tasks[#tasks]
-check("rec gets 16 kHz mono 16-bit args",
+check("rec records mono 16-bit, resampled to 16 kHz after the mic",
   rec.path == "/opt/homebrew/bin/rec" and table.concat(rec.args, " ") ==
-  "-S -c 1 -r 16000 -b 16 /private/tmp/user/dictation-123456.wav")
+  "-S -c 1 -b 16 /private/tmp/user/dictation-123456.wav rate 16k")
+check("rec doesn't ask the mic for 16 kHz", not table.concat(rec.args, " "):find("-r ", 1, true))
 pressRightOption() -- a repeat flagsChanged while held must not restart
 check("held key doesn't start a second recording", #tasks == 1)
 now = now + 2
@@ -163,7 +198,7 @@ n = #tasks
 pressRightOption()
 check("press while processing is ignored", #tasks == n)
 releaseRightOption()
-tasks[#tasks].callback(2, "", "dictate: transcription server not reachable")
+tasks[#tasks].callback(2, "", "dictate: transcription timed out after 60s")
 check("script failure shows an alert, pastes nothing",
   alerts[#alerts]:find("failed") and #pasted == 2 and d._state() == "idle")
 
@@ -232,7 +267,7 @@ pressRightOption(); now = now + 1; releaseRightOption(); tasks[#tasks].callback(
 tasks[#tasks].callback(0, "Hello.", "dictate: transcribe 0.5s, cleanup 0.4s")
 check("success flashes Done", label(canvases[#canvases]) == "Done")
 pressRightOption(); now = now + 1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
-tasks[#tasks].callback(2, "", "dictate: transcription server not reachable")
+tasks[#tasks].callback(2, "", "dictate: transcription timed out after 60s")
 check("failure flashes Failed", label(canvases[#canvases]) == "Failed")
 pressRightOption(); now = now + 0.1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
 check("short tap hides the pill", canvases[#canvases].deleted)
@@ -298,6 +333,134 @@ d.set("cleanup", '"none"')
 check("a file it can't parse afterwards is left alone",
   readFile() == '{ "cleanup": "llama", }' and alerts[#alerts]:find("by hand"))
 os.remove(d.config_path)
+
+-- 11. Servers, pause and launch at login, from the menu.
+configJSON = { hotkey = { modifier = "rightalt" }, sounds = false }
+d.config_path = "/nonexistent/config.json"
+d.start()
+menu = menus[#menus]
+items = menu.menu()
+check("status says running", item(items, "Servers: running") and item(items, "Servers:").disabled)
+check("stop is offered, start isn't", not item(items, "Stop servers").disabled and item(items, "Start servers").disabled)
+
+n = #tasks
+item(items, "Stop servers").fn()
+local lc = tasks[#tasks]
+check("stop runs launchctl in the background, never sudo", #tasks == n + 1 and lc.path == "/bin/sh" and
+  not table.concat(lc.args, " "):find("sudo"))
+check("stop unloads and disables both agents",
+  lc.args[2]:find("bootout", 1, true) and lc.args[2]:find("disable", 1, true) and
+  not lc.args[2]:find("enable ", 1, true) and
+  table.concat(lc.args, " ", 3) == "launchctl com.dictation.llama-server com.dictation.whisper-server")
+-- Run the real shell script against a stub launchctl that logs its
+-- arguments, to see the exact calls.
+local stubDir = os.tmpname()
+os.remove(stubDir)
+os.execute("mkdir -p " .. stubDir)
+local log = stubDir .. "/calls"
+local f = io.open(stubDir .. "/launchctl", "w")
+f:write('#!/bin/sh\necho "$@" >> "' .. log .. '"\n'); f:close()
+os.execute("chmod +x " .. stubDir .. "/launchctl")
+local function shq(x) return "'" .. x:gsub("'", "'\\''") .. "'" end
+local function runScript(t)
+  local cmd = { "PATH=" .. stubDir .. ":$PATH", "sh", "-c", shq(t.args[2]) }
+  for i = 3, #t.args do cmd[#cmd + 1] = shq(t.args[i]) end
+  io.open(log, "w"):close()
+  os.execute(table.concat(cmd, " "))
+  local r = io.open(log):read("a")
+  return r
+end
+local calls = runScript(lc)
+local uid = io.popen("id -u"):read("l")
+check("stop: bootout then disable, each agent", calls ==
+  "bootout gui/" .. uid .. "/com.dictation.llama-server\ndisable gui/" .. uid .. "/com.dictation.llama-server\n" ..
+  "bootout gui/" .. uid .. "/com.dictation.whisper-server\ndisable gui/" .. uid .. "/com.dictation.whisper-server\n")
+launchd.running, launchd.disabled = {}, { ["com.dictation.whisper-server"] = true, ["com.dictation.llama-server"] = true }
+local a0 = #alerts
+lc.callback(0, "", "")
+check("stop reports when done", alerts[#alerts] == "Dictation servers stopped" and #alerts == a0 + 1)
+items = menu.menu()
+check("status then says stopped", item(items, "Servers: stopped") and item(items, "Stop servers").disabled and
+  not item(items, "Start servers").disabled)
+
+n = #tasks
+local nc2 = #canvases
+pressRightOption()
+check("press while stopped doesn't record", #tasks == n and d._state() == "idle")
+check("and flashes Servers stopped", #canvases == nc2 + 1 and label(canvases[#canvases]) == "Servers stopped")
+releaseRightOption()
+
+item(items, "Start servers").fn()
+lc = tasks[#tasks]
+calls = runScript(lc)
+check("start enables then bootstraps the agents stop disabled", calls ==
+  "enable gui/" .. uid .. "/com.dictation.llama-server\n" ..
+  "bootstrap gui/" .. uid .. " " .. os.getenv("HOME") .. "/Library/LaunchAgents/com.dictation.llama-server.plist\n" ..
+  "enable gui/" .. uid .. "/com.dictation.whisper-server\n" ..
+  "bootstrap gui/" .. uid .. " " .. os.getenv("HOME") .. "/Library/LaunchAgents/com.dictation.whisper-server.plist\n")
+launchd.running, launchd.disabled = { ["com.dictation.whisper-server"] = 900, ["com.dictation.llama-server"] = 901 }, {}
+lc.callback(0, "", "")
+check("start reports when done", alerts[#alerts] == "Dictation servers started")
+n = #tasks
+pressRightOption()
+check("press records again once started", #tasks == n + 1 and d._state() == "recording")
+now = now + 1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
+tasks[#tasks].callback(0, "Hi.", "")
+
+-- With nothing disabled (e.g. the servers crashed), start brings up the
+-- default agents that aren't running; llama only if the cleanup uses it.
+launchd.running = {}
+configJSON.cleanup = "apple"
+d.start()
+menu = menus[#menus]
+items = menu.menu()
+check("cleanup off llama: only transcription counts", item(items, "Servers: stopped"))
+item(items, "Start servers").fn()
+check("start falls back to Whisper alone", table.concat(tasks[#tasks].args, " ", 3) ==
+  "launchctl com.dictation.whisper-server")
+launchd.running = { ["com.dictation.whisper-server"] = 902 }
+tasks[#tasks].callback(0, "", "")
+items = menu.menu()
+check("Whisper alone counts as running with Apple cleanup", item(items, "Servers: running"))
+configJSON.cleanup = nil
+d.start(); menu = menus[#menus]; items = menu.menu()
+check("llama down with llama cleanup shows which", item(items, "Servers: cleanup model stopped"))
+launchd.running = { ["com.dictation.parakeet-server"] = 903, ["com.dictation.llama-server"] = 904 }
+items = menu.menu()
+check("Parakeet counts as the transcription server", item(items, "Servers: running"))
+
+-- A server that dies after the press: the pill says so instead of Failed.
+pressRightOption(); now = now + 1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
+a0 = #alerts
+tasks[#tasks].callback(2, "", "dictate: transcription server not reachable at http://127.0.0.1:8178/inference")
+check("unreachable server flashes Servers stopped, no Failed alert",
+  label(canvases[#canvases]) == "Servers stopped" and #alerts == a0)
+
+-- Pause.
+items = menu.menu()
+check("not paused by default", not item(items, "Pause dictation").checked)
+item(items, "Pause dictation").fn()
+check("pause fades the menu bar microphone", menu.icon.drawn[1].strokeColor.alpha == 0.35 and
+  menu.template == true and menu.tooltip == "Dictation (paused)")
+n = #tasks
+pressRightOption()
+check("paused: the hotkey does nothing", #tasks == n and d._state() == "idle")
+releaseRightOption()
+d.start(); menu = menus[#menus]
+check("pause survives a reload", menu.tooltip == "Dictation (paused)")
+item(menu.menu(), "Pause dictation").fn()
+pressRightOption()
+check("unpaused: the hotkey records", #tasks == n + 1 and d._state() == "recording")
+now = now + 1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
+tasks[#tasks].callback(0, "Hi.", "")
+
+-- Launch at login.
+items = menu.menu()
+check("launch at login unticked when off", not item(items, "Launch at login").checked)
+item(items, "Launch at login").fn()
+check("ticking it turns on hs.autoLaunch", autoLaunch == true and item(menu.menu(), "Launch at login").checked)
+
+os.execute("rm -rf " .. stubDir)
 
 print(pass .. " passed, " .. fail .. " failed")
 os.exit(fail == 0 and 0 or 1)

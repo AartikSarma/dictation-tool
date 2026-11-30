@@ -150,7 +150,7 @@ It uses about 6 GB of memory on top of Whisper's 1.6 GB, so it suits a Mac with 
 The first line records 5 seconds, so start talking when you press Return.
 
 ```bash
-rec -c 1 -r 16000 -b 16 /tmp/test.wav trim 0 5
+rec -c 1 -b 16 /tmp/test.wav trim 0 5 rate 16k
 ~/.dictation/dictate.sh /tmp/test.wav; echo
 ```
 
@@ -178,16 +178,19 @@ That's the whole install. The two sections after "Configuration" cover the optio
 ## Using it
 
 - **Hold Right Option** to talk; release to paste. Presses under 0.3 s are ignored.
-- **The menu bar microphone** is an outline when idle, solid red while recording and solid amber while it transcribes and cleans up.
+- **The menu bar microphone** is an outline when idle, solid red while recording and solid amber while it transcribes and cleans up. It fades while dictation is paused.
 - **Its menu** switches the cleanup backend, the hotkey, sounds and the overlay. A choice is written to `config.json` straight away, changing only that line, and takes effect at once. Apple's model is greyed out until you've built its helper.
-- **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech" or "Failed" and fades out. It never takes focus, and clicks go straight through it.
+- **Servers.** The top of the menu says whether the background servers are running, stopped, or half up (for example "cleanup model stopped"). **Stop servers** shuts down the transcription server and the cleanup model and frees their memory (about 8 GB with Gemma 4 E4B); they stay off after a restart until you choose **Start servers**, which loads them again (the cleanup model takes a few seconds). While they're stopped, pressing the hotkey just flashes "Servers stopped".
+- **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across reloads and restarts. The servers keep running; stop them too if you want the memory back.
+- **Launch at login** starts Hammerspoon, and with it dictation, when you log in. The servers start at login on their own unless you've stopped them.
+- **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
 - **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
 
 ## Configuration
 
-The microphone menu covers the common settings. For the rest, edit `~/.config/dictation/config.json`, then Hammerspoon menu › Reload Config (or the microphone menu › Reload dictation config). `dictate.sh` reads the file on every run, so a change to `cleanup` takes effect on the next dictation.
+The microphone menu covers the common settings. Pause and launch at login are kept by Hammerspoon, not in `config.json`, and the servers' on/off state is kept by launchd. For the rest, edit `~/.config/dictation/config.json`, then Hammerspoon menu › Reload Config (or the microphone menu › Reload dictation config). `dictate.sh` reads the file on every run, so a change to `cleanup` takes effect on the next dictation.
 
 | Key | Default | Notes |
 |---|---|---|
