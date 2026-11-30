@@ -46,8 +46,16 @@ local function newCanvas(frame)
   return c
 end
 
+-- Stands in for hs.json.decode: rejects the mistakes a text edit could make.
+local function decode(text)
+  if text:find(",%s*}") or text:find(",%s*,") or not text:find("^%s*{.*}%s*$") then
+    error("invalid JSON")
+  end
+  return {}
+end
+
 hs = {
-  json = { read = function() return configJSON end },
+  json = { read = function() return configJSON end, decode = decode },
   task = { new = newTask },
   timer = {
     secondsSinceEpoch = function() return now end,
@@ -55,12 +63,13 @@ hs = {
     doAfter = function(secs, fn) return newTimer(fn, secs) end,
     doEvery = function(secs, fn) return newTimer(fn, secs) end,
   },
-  fs = { temporaryDirectory = function() return "/private/tmp/user/" end },
+  fs = { temporaryDirectory = function() return "/private/tmp/user/" end, attributes = function() return nil end },
   menubar = { new = function()
     local m = {
       setTitle = function(self, t) self.title = t end,
       setIcon = function(self, img, template) self.icon, self.template = img, template end,
-      setTooltip = function() end, setMenu = function() end, delete = function() end,
+      setTooltip = function() end, delete = function() end,
+      setMenu = function(self, m) self.menu = m end,
     }
     table.insert(menus, m)
     return m
@@ -241,6 +250,54 @@ pressRightOption()
 tasks[#tasks].stream(nil, "", meter:format(" -====|====- "))
 check("overlay off: no pill", #canvases == nc and d._state() == "recording")
 releaseRightOption()
+
+-- 10. The settings menu writes config.json and keeps the rest of the file.
+configJSON = { hotkey = { modifier = "rightalt" }, sounds = false, cleanup = "llama" }
+d.config_path = os.tmpname()
+local function writeFile(text) local f = io.open(d.config_path, "w"); f:write(text); f:close() end
+local function readFile() local f = io.open(d.config_path); local t = f:read("a"); f:close(); return t end
+local original = '{\n  "hotkey": { "modifier": "rightalt" },\n  "sounds": false,\n\n' ..
+  '  "language": "en",\n  "cleanup": "llama",\n  "llama_url": "http://127.0.0.1:8179/v1"\n}\n'
+writeFile(original)
+d.start()
+menu = menus[#menus]
+local function item(items, title)
+  for _, it in ipairs(items) do if it.title:find(title, 1, true) == 1 then return it end end
+end
+local items = menu.menu()
+local cleanupMenu = item(items, "Cleanup").menu
+check("menu ticks the current cleanup", item(cleanupMenu, "Local model").checked and
+  not item(cleanupMenu, "Claude").checked)
+check("Apple is greyed out until its helper is built", item(cleanupMenu, "Apple").disabled)
+check("menu ticks the current hotkey", item(item(items, "Hotkey").menu, "Hold Right Option").checked)
+check("sounds unticked when off", not item(items, "Sounds").checked)
+
+item(cleanupMenu, "Claude").fn()
+check("picking Claude writes only the cleanup line",
+  readFile() == original:gsub('"cleanup": "llama"', '"cleanup": "anthropic"'))
+item(item(items, "Hotkey").menu, "Hold Right Command").fn()
+check("picking a hotkey rewrites the hotkey object",
+  readFile():find('"hotkey": { "modifier": "rightcmd" },\n  "sounds"', 1, true) ~= nil)
+item(items, "Sounds").fn()
+check("toggling sounds writes true", readFile():find('"sounds": true,', 1, true) ~= nil)
+item(items, "Show overlay").fn()
+check("a key the file lacks is added at the top",
+  readFile():find('^{\n  "overlay": false,\n  "hotkey"') ~= nil)
+
+local before = readFile()
+pressRightOption()
+d.set("sounds", "false")
+check("no changes while recording", readFile() == before and alerts[#alerts]:find("busy"))
+releaseRightOption(); tasks[#tasks].callback(0, "", "")
+
+writeFile("{}\n")
+d.set("cleanup", '"none"')
+check("adding to an empty file stays valid JSON", readFile() == '{\n  "cleanup": "none"}\n')
+writeFile('{ "cleanup": "llama", }')
+d.set("cleanup", '"none"')
+check("a file it can't parse afterwards is left alone",
+  readFile() == '{ "cleanup": "llama", }' and alerts[#alerts]:find("by hand"))
+os.remove(d.config_path)
 
 print(pass .. " passed, " .. fail .. " failed")
 os.exit(fail == 0 and 0 or 1)

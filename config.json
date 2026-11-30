@@ -4,6 +4,8 @@
   "max_seconds": 300,
   "sounds": true,
   "restore_clipboard_after_seconds": 0.5,
+  "overlay": true,
+  "overlay_position": "bottom",
 
   "rec_path": "/opt/homebrew/bin/rec",
   "script_path": "~/.dictation/dictate.sh",

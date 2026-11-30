@@ -12,7 +12,7 @@
 local M = {}
 
 local HOME = os.getenv("HOME")
-local CONFIG_PATH = HOME .. "/.config/dictation/config.json"
+M.config_path = HOME .. "/.config/dictation/config.json"
 
 local DEFAULTS = {
   hotkey = { modifier = "rightalt" }, -- or { mods = {"ctrl", "alt"}, key = "d" }
@@ -51,7 +51,7 @@ local function expand(path) return (path:gsub("^~", HOME)) end
 local function loadConfig()
   local c = {}
   for k, v in pairs(DEFAULTS) do c[k] = v end
-  for k, v in pairs(hs.json.read(CONFIG_PATH) or {}) do c[k] = v end
+  for k, v in pairs(hs.json.read(M.config_path) or {}) do c[k] = v end
   return c
 end
 
@@ -180,6 +180,81 @@ function M.stopRecording(cancel)
   recTask:interrupt()
 end
 
+-- Settings menu --------------------------------------------------------------
+
+-- Sets one key in config.json to a JSON value (given as text), keeping the
+-- rest of the file as you wrote it, then reloads. A value that would leave
+-- the file unreadable isn't written.
+function M.set(key, json)
+  if state ~= "idle" then hs.alert.show("Dictation is busy; try again in a moment"); return end
+  local f = io.open(M.config_path)
+  local text = f and f:read("a") or "{\n}\n"
+  if f then f:close() end
+  local new, n = text, 0
+  for _, valuePattern in ipairs({ "%b{}", '"[^"]*"', "[%w%.%-]+" }) do
+    new, n = text:gsub('("' .. key .. '"%s*:%s*)' .. valuePattern, "%1" .. json:gsub("%%", "%%%%"), 1)
+    if n > 0 then break end
+  end
+  if n == 0 then
+    local sep = text:find('"') and "," or ""
+    new = text:gsub("^%s*{", '{\n  "' .. key .. '": ' .. json .. sep, 1)
+  end
+  local ok, parsed = pcall(hs.json.decode, new)
+  if not ok or type(parsed) ~= "table" then
+    hs.alert.show("Dictation: couldn't update config.json; edit it by hand")
+    return
+  end
+  f = assert(io.open(M.config_path .. ".tmp", "w"))
+  f:write(new)
+  f:close()
+  os.rename(M.config_path .. ".tmp", M.config_path)
+  M.start()
+end
+
+local CLEANUPS = {
+  { "llama", "Local model (llama.cpp)" },
+  { "apple", "Apple's on-device model" },
+  { "anthropic", "Claude Haiku (sends text to Anthropic)" },
+  { "none", "Off: paste the raw transcript" },
+}
+local HOTKEY_NAMES = {
+  { "rightalt", "Right Option" }, { "rightcmd", "Right Command" },
+  { "rightctrl", "Right Control" }, { "rightshift", "Right Shift" }, { "fn", "Fn" },
+}
+
+-- Built each time the menu opens, so the ticks match config.json.
+local function settingsMenu()
+  local cleanup, hotkeys = {}, {}
+  local current = cfg.cleanup or "llama"
+  local appleReady = hs.fs.attributes(expand(cfg.apple_helper_path or "~/.dictation/apple-cleanup")) ~= nil
+  for _, c in ipairs(CLEANUPS) do
+    local missing = c[1] == "apple" and not appleReady
+    table.insert(cleanup, {
+      title = c[2] .. (missing and " (not set up; see README)" or ""),
+      checked = current == c[1], disabled = missing,
+      fn = function() M.set("cleanup", '"' .. c[1] .. '"') end,
+    })
+  end
+  for _, h in ipairs(HOTKEY_NAMES) do
+    table.insert(hotkeys, {
+      title = "Hold " .. h[2], checked = cfg.hotkey.modifier == h[1],
+      fn = function() M.set("hotkey", '{ "modifier": "' .. h[1] .. '" }') end,
+    })
+  end
+  if not cfg.hotkey.modifier then
+    table.insert(hotkeys, { title = "Your shortcut in config.json", checked = true, disabled = true })
+  end
+  return {
+    { title = "Cleanup", menu = cleanup },
+    { title = "Hotkey", menu = hotkeys },
+    { title = "Sounds", checked = cfg.sounds, fn = function() M.set("sounds", tostring(not cfg.sounds)) end },
+    { title = "Show overlay", checked = cfg.overlay, fn = function() M.set("overlay", tostring(not cfg.overlay)) end },
+    { title = "-" },
+    { title = "Reload dictation config", fn = M.start },
+    { title = "Open config", fn = function() hs.execute("open -t '" .. M.config_path .. "'") end },
+  }
+end
+
 local function bindModifier(name)
   local m = MODIFIERS[name] or error("dictation: unknown modifier " .. tostring(name))
   local down = false
@@ -218,10 +293,7 @@ function M.start()
   overlay.configure(cfg.overlay_position)
   menu = hs.menubar.new()
   menu:setTooltip("Dictation")
-  menu:setMenu({
-    { title = "Reload dictation config", fn = M.start },
-    { title = "Open config", fn = function() hs.execute("open -t '" .. CONFIG_PATH .. "'") end },
-  })
+  menu:setMenu(settingsMenu)
   setState("idle")
   if cfg.hotkey.modifier then
     bindModifier(cfg.hotkey.modifier)
