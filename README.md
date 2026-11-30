@@ -1,10 +1,6 @@
 # Dictation
 
-Hold a key, speak, let go. The speech is transcribed on your Mac, cleaned up by a small language model that also runs on your Mac, and pasted at the cursor. A private replacement for Superwhisper in a few hundred lines of Lua, shell and Swift you can read in one sitting.
-
-By default nothing leaves the Mac: whisper.cpp transcribes and llama.cpp cleans up, both on 127.0.0.1. Two alternatives for the cleanup step are one config line away: Apple's on-device model (also fully local) and Claude Haiku (sends the transcript to the Anthropic API, so don't dictate patient information with it).
-
-For research and personal Macs.
+An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. Two alternatives for the cleanup step are one config line away: Apple's on-device model (also fully local) and Claude Haiku (sends the transcript to the Anthropic API).
 
 ## How it works
 
@@ -34,23 +30,6 @@ release           ─► dictate.sh
 | `parakeet_server.py`, `launchd/com.dictation.parakeet-server.plist` | Optional Parakeet backend on the same port as Whisper |
 | `install.sh`, `uninstall.sh` | Set everything up in one go, or take it out again |
 | `tests/` | Tests that run on any Unix box with mocks (see below) |
-
-### Why whisper.cpp for transcription
-
-Homebrew ships whisper.cpp with a ready-made HTTP server, so the transcription path is one native binary with Metal and no Python ML stack: nothing of ours to maintain there, and a single process to firewall. Whisper also takes a vocabulary prompt, which helps with terms like ARDS and PEEP. Parakeet (via parakeet-mlx) is probably faster and very accurate for English, so it's worth trying; switching is one launchd agent and needs no config change (see "Switching to Parakeet").
-
-### Why llama.cpp and Gemma 4 E4B for cleanup
-
-llama.cpp comes from the same project as whisper.cpp, installs from Homebrew, and ships an HTTP server, so cleanup works the same way as transcription: one native binary, model kept loaded, listening on 127.0.0.1 only.
-
-The model is Google's Gemma 4 E4B instruct, 4-bit (Q4_K_M, about 5.4 GB on disk), from bartowski's GGUF repo on Hugging Face, under the Apache 2.0 license. TypeWhisper, a dictation app built the same way, uses Gemma 4 E2B or E4B for cleanup with thinking off. Gemma 4 can "think" before answering, which would add a second or more; it's off unless asked for, and `dictate.sh` also asks for it off on every request. Two alternatives are one line of the launchd file away (see "Trying another model"):
-
-- **Gemma 4 E2B:** about 3 GB, faster, for a Mac with 8 GB of memory or if E4B misses the 5-second limit.
-- **Qwen3 4B Instruct 2507:** about 2.5 GB, never thinks, good at following instructions.
-
-### Why a shell script and not Python
-
-`dictate.sh` is a few `curl` calls and some `jq`, starts instantly, and makes it easy to see every host it talks to. A Python process with an SDK would cost close to a second per dictation, a third of the 2 to 3 second budget.
 
 ## Install
 
@@ -271,7 +250,7 @@ You should see the cleaned sentence and a line such as `apple-cleanup: 0.80s`. I
 
 ## Alternative: Claude Haiku
 
-Set `"cleanup": "anthropic"` to send the transcript to Claude Haiku 5.5. It follows the prompt more reliably than either local model and handles messy dictation better, at the cost of privacy: the transcript leaves your Mac.
+Set `"cleanup": "anthropic"` to send the transcript to Claude Haiku 5.5. 
 
 **API key in the Keychain.** Create a key in the Anthropic Console (a separate key with a monthly spend limit is a good idea), then:
 
@@ -315,21 +294,6 @@ It listens on the same port, so nothing else changes. Parakeet ignores the vocab
 - **Network.** With the default llama cleanup, `dictate.sh` makes two requests, both to 127.0.0.1: the clip to whisper-server on port 8178 and the transcript to llama-server on port 8179. Both servers listen on 127.0.0.1 only; llama-server runs in offline mode after the one-time download. Apple cleanup makes only the first request and runs the model inside macOS. Only `"cleanup": "anthropic"` sends anything off the machine, to `https://api.anthropic.com/v1/messages`. Hammerspoon and sox need no network.
 - **Nothing kept.** The WAV lives in your private `$TMPDIR` and is deleted after each run. Transcripts go to curl and the helper on stdin, so they never appear in `ps`, and stay in memory; logs show timings and error reasons only.
 
-### LuLu rules
-
-LuLu filters outbound connections per program. With llama or Apple cleanup, every program in the chain can be blocked, so a "block all" rule for each is a complete check that nothing leaves:
-
-| Program | Rule |
-|---|---|
-| `/opt/homebrew/bin/whisper-server` | Block all |
-| `/opt/homebrew/bin/llama-server` | Block all, after the model download in step 5 |
-| `~/.dictation/apple-cleanup` | Block all |
-| Hammerspoon | Block all |
-| `/usr/bin/curl` | Block all; or allow only `api.anthropic.com` port 443 if you use Claude cleanup |
-| `~/.dictation/venv/bin/python` (Parakeet only) | Block all, after the model download |
-
-Connections to 127.0.0.1 aren't filtered. curl is signed by Apple, and LuLu allows Apple programs by default; to enforce the curl rule, turn off "Allow Apple programs" in LuLu's settings, and you'll then need rules for the other Apple tools you use.
-
 ## Troubleshooting
 
 | Symptom | Check |
@@ -345,38 +309,6 @@ Connections to 127.0.0.1 aren't filtered. curl is signed by Apple, and LuLu allo
 | Raw text pasted instead of cleaned | The console line says why: timeout, server error, a drift check, or (Apple) model unavailable or a guardrail, or (Claude) no Keychain item or HTTP error |
 | Your old clipboard got pasted | Raise `restore_clipboard_after_seconds` |
 | Right Option types characters you need | Use `rightcmd` or a chord in `hotkey` |
-
-## Tests
-
-These run on Linux or macOS with mocks; no model, API key or microphone needed.
-
-- `tests/test_dictate.sh`, 97 checks: each cleanup backend's request, fallbacks and drift checks, the config switch, the Keychain, and a missing or empty recording.
-- `tests/test_dictation.lua`, 52 checks: the hotkey state machine, paste and clipboard restore, the menu bar icons, the settings menu's edits to config.json, and the overlay (sox meter parsing, timer, each end state, clicks passing through, switching it off).
-- `tests/test_parakeet_server.py`, 3 checks: multipart handling of the Parakeet server.
-- `tests/test_install.sh`, 66 checks: the installer and uninstaller against stand-ins for Homebrew, launchctl, curl and llama-server, in a throwaway home folder, including re-runs, a failed download and shellcheck.
-
-```bash
-bash tests/test_install.sh
-bash tests/test_dictate.sh
-lua tests/test_dictation.lua
-python3 tests/test_parakeet_server.py
-```
-
-`tests/mock_servers.py` stands in for whisper-server, llama-server and the Anthropic API; `tests/mock_apple_cleanup.sh` stands in for the Apple helper. All pass on Linux (bash 5, Python 3.13, curl 8, jq 1.7).
-
-## What has and hasn't been tested on a Mac
-
-**Works on an Apple silicon Mac** (Nov 30, 2026, installed by hand with the manual steps): Right Option hold-to-talk, recording through Hammerspoon, whisper-server, llama-server with Gemma 4 E4B under launchd, cleanup and paste.
-
-**Not yet run on a Mac**, in rough order of risk:
-
-- **The menu bar microphone, its settings menu and the overlay:** tested against a fake Hammerspoon only. If the microphone doesn't draw, the menu bar falls back to the old `◦` and `●` text. The level comes from sox's progress meter (`rec -S`); if sox doesn't print it when Hammerspoon starts it, the bars stay flat but the timer and states still work. Set `"overlay": false` if the pill gets in the way.
-- **install.sh and uninstall.sh:** tested on Linux against stand-ins only. The model download runs llama-server once on port 8199 and waits for the model to load. The first run on a Mac downloaded the model but missed it in the cache, because llama.cpp stores it as a symlink; the check now follows symlinks, and the tests cover that layout. Running `./install.sh` again picks up a model that's already downloaded.
-- **The Apple helper has never been compiled.** Its API calls were checked against Apple's current documentation, but a renamed parameter would be a one-line compile fix. Untested too: whether macOS rate-limits a helper started from Hammerspoon, first-run speed after idle, and how often it declines clinical text. Each of these falls back to the raw transcript and says why.
-- **Claude:** the request matches the documented Messages API (Haiku 5.5, `anthropic-version: 2026-10-21`, thinking off, effort low) but hasn't been sent to the real API.
-- **Gemma 4 E2B and Qwen3:** the alternative model names come from Unsloth's docs and haven't been downloaded.
-- **Parakeet:** the HTTP layer is tested; the `parakeet_mlx` calls and model name are from its README.
-- **Latency:** watch the timing line in the Hammerspoon console. Long dictations may pass the 5-second cleanup limit; raise `api_timeout_seconds` if they do.
 
 ## License
 
