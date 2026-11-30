@@ -232,6 +232,28 @@ The default prompt fixes punctuation, joins sentences that a pause split with a 
 
 Each download stays in `~/.dictation/models/llama` until you delete it.
 
+## Choosing a cleanup backend
+
+Whisper large-v3-turbo uses about 1.6 GB of memory under every option. This table is what each cleanup backend adds on top. All figures are approximate: the Gemma and Qwen downloads are the Q4_K_M file sizes noted when the models were picked (I couldn't reach Hugging Face to recheck them), and the memory figures are my estimate of file size plus a 4,096-token context, not measurements.
+
+| Backend | Extra RAM while idle | Download | Privacy | Notes |
+|---|---|---|---|---|
+| Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
+| Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
+| Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
+| Apple on-device | none for this tool | none | Stays on the Mac | macOS manages a model it already keeps for Apple Intelligence. Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
+| Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a real Mac. |
+| `"none"` (raw transcript) | none | none | Stays on the Mac | No cleanup at all |
+
+If memory is tight, as on an 8 GB MacBook Air, try Apple's on-device model and turn off llama-server; otherwise keep Gemma 4 E4B. To turn off just llama-server and keep Whisper running:
+
+```bash
+launchctl bootout gui/$(id -u)/com.dictation.llama-server
+launchctl disable gui/$(id -u)/com.dictation.llama-server
+```
+
+**Stop servers** in the microphone menu also frees llama-server's memory, but it stops Whisper too. **Start servers** brings back whatever is turned off, llama-server included.
+
 ## Alternative: Apple's on-device model
 
 Not yet tested on a real Mac.
