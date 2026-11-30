@@ -12,7 +12,6 @@
 
   "transcribe_url": "http://127.0.0.1:8178/inference",
   "language": "en",
-  "vocabulary": "ARDS, sepsis, PEEP, FiO2, transcriptomic, Hammerspoon",
 
   "cleanup": "llama",
   "llama_url": "http://127.0.0.1:8179/v1/chat/completions",

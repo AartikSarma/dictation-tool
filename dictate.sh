@@ -37,6 +37,8 @@ settings=$(jq -r '
   @sh "TRANSCRIBE_URL=\(.transcribe_url // "http://127.0.0.1:8178/inference")",
   @sh "LANGUAGE=\(.language // "en")",
   @sh "VOCAB=\(.vocabulary // "")",
+  @sh "VOCAB_FILE=\(.vocabulary_path // "~/.config/dictation/vocabulary.txt")",
+  @sh "WHISPER_PROMPT_CHARS=\(.whisper_prompt_chars // 500)",
   @sh "CLEANUP=\(.cleanup | if . == false then "none" elif . == true then "anthropic" elif . == null then "llama" else . end)",
   @sh "MODEL=\(.claude_model // "claude-haiku-5-5")",
   @sh "EFFORT=\(.effort // "low")",
@@ -49,7 +51,56 @@ settings=$(jq -r '
 ' "$CONFIG") || { log "cannot read $CONFIG"; exit 2; }
 eval "$settings"
 PROMPT_FILE="${PROMPT_FILE/#\~/$HOME}"
+VOCAB_FILE="${VOCAB_FILE/#\~/$HOME}"
 APPLE_HELPER="${APPLE_HELPER/#\~/$HOME}"
+
+# --- Vocabulary --------------------------------------------------------------
+# vocabulary.txt holds one term per line; blank lines and lines starting with
+# # are skipped. "heard -> written" marks a known mishearing (cliff -> CLIF).
+# Whisper gets the terms, in file order, up to WHISPER_PROMPT_CHARS (500 by
+# default, cut between terms): whisper.cpp keeps only the last 224 tokens of
+# a prompt, and acronyms cost about a token per 2 to 3 characters, so the
+# top of the file matters most. The cleanup model gets every term and mishearing.
+# An older "vocabulary" string in config.json still counts, after the file.
+# trim sets REPLY to its argument without leading or trailing whitespace
+# (no subshell, so a long list adds next to no time).
+trim() { REPLY=${1#"${1%%[![:space:]]*}"}; REPLY=${REPLY%"${REPLY##*[![:space:]]}"}; }
+terms="" fixes=""
+add_term() {
+  [ -n "$1" ] || return 0
+  case "$NL$terms" in *"$NL$1$NL"*) return 0 ;; esac
+  terms="$terms$1$NL"
+}
+read_vocab_line() {
+  local line heard written
+  trim "${1%$'\r'}"; line=$REPLY
+  case $line in
+    '' | '#'*) ;;
+    *'->'*)
+      trim "${line%%->*}"; heard=$REPLY
+      trim "${line#*->}"; written=$REPLY
+      if [ -n "$heard" ] && [ -n "$written" ]; then
+        fixes="$fixes$written is often misheard as \"$heard\"; write $written when context fits.$NL"
+        add_term "$written"
+      fi ;;
+    *) add_term "$line" ;;
+  esac
+}
+if [ -r "$VOCAB_FILE" ]; then
+  while IFS= read -r l || [ -n "$l" ]; do read_vocab_line "$l"; done < "$VOCAB_FILE"
+fi
+while IFS= read -r l; do read_vocab_line "$l"; done <<< "$(printf '%s' "$VOCAB" | tr ',' '\n')"
+
+whisper_prompt="" hint_terms="" whisper_full=0
+while IFS= read -r t; do
+  [ -n "$t" ] || continue
+  hint_terms="${hint_terms:+$hint_terms, }$t"
+  [ "$whisper_full" = 0 ] || continue
+  next="${whisper_prompt:+$whisper_prompt, }$t"
+  if [ ${#next} -le "$WHISPER_PROMPT_CHARS" ]; then whisper_prompt=$next; else whisper_full=1; fi
+done <<< "$terms"
+hints="$hint_terms"
+[ -n "$fixes" ] && hints="${hints:+$hints$NL}${fixes%"$NL"}"
 
 # --- 1. Transcribe locally -------------------------------------------------
 # Check the clip first, so a bad recording isn't reported as a server problem.
@@ -64,7 +115,7 @@ resp=$(curl -sS --max-time 60 -w '\n%{time_total}' \
   --form-string response_format=json \
   --form-string temperature=0 \
   --form-string "language=$LANGUAGE" \
-  --form-string "prompt=$VOCAB" \
+  --form-string "prompt=$whisper_prompt" \
   "$TRANSCRIBE_URL") || rc=$?
 case $rc in
   0) ;;
@@ -100,7 +151,7 @@ esac
 
 # Every backend gets prompt.md as instructions and this as the message.
 message="<transcript>$raw</transcript>"
-[ -n "$VOCAB" ] && message="<spelling_hints>$VOCAB</spelling_hints>$NL$message"
+[ -n "$hints" ] && message="<spelling_hints>$hints</spelling_hints>$NL$message"
 
 # --- 2a. Clean up with Claude ----------------------------------------------
 clean_with_claude() { # sets clean and t_cleanup, or falls back

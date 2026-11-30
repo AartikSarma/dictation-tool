@@ -122,6 +122,7 @@ check "dictation.lua copied" cmp -s "$root/dictation.lua" "$H/.hammerspoon/dicta
 check "dictation_ui.lua copied" cmp -s "$root/dictation_ui.lua" "$H/.hammerspoon/dictation_ui.lua"
 check "config.json copied" cmp -s "$root/config.json" "$H/.config/dictation/config.json"
 check "prompt.md copied" cmp -s "$root/prompt.md" "$H/.config/dictation/prompt.md"
+check "vocabulary.txt started from the example" cmp -s "$root/vocabulary.example.txt" "$H/.config/dictation/vocabulary.txt"
 check "whisper model downloaded" test -s "$H/.dictation/models/ggml-large-v3-turbo.bin"
 check "no partial whisper file left" test ! -e "$H/.dictation/models/ggml-large-v3-turbo.bin.part"
 check "llama model downloaded with Gemma 4 E4B" grep -q "llama-server -hf bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M --host 127.0.0.1 --port 8199" <(calls)
@@ -146,6 +147,7 @@ check "prints what's left by hand" grep -q "Accessibility" <<<"$out"
 # --- Second run: nothing downloaded or installed again ----------------------------
 reset_calls
 echo '{"cleanup": "apple"}' > "$H/.config/dictation/config.json"
+echo "cliff -> CLIF" > "$H/.config/dictation/vocabulary.txt"
 run_install
 check "second run succeeds" test "$code" = 0
 check "second run installs no packages" sh -c '! grep -q "brew install" "$1"' _ "$stubs/calls.log"
@@ -154,6 +156,8 @@ check "second run skips the llama download" sh -c '! grep -q "^llama-server" "$1
 check "second run reloads the servers" grep -q "launchctl bootstrap" <(calls)
 check "your edited config.json is kept" grep -q '"apple"' "$H/.config/dictation/config.json"
 check "says it kept your config" grep -q "kept your config.json" <<<"$out"
+check "your vocabulary.txt is kept" test "$(cat "$H/.config/dictation/vocabulary.txt")" = "cliff -> CLIF"
+check "says it kept your vocabulary" grep -q "kept your vocabulary.txt" <<<"$out"
 check "require line appears once" test "$(grep -cxF "$line" "$H/.hammerspoon/init.lua")" = 1
 
 # --- Another model -------------------------------------------------------------------

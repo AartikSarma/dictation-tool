@@ -1,6 +1,6 @@
 # Dictation
 
-An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. Two alternatives for the cleanup step are one config line away: Apple's on-device model (also fully local) and Claude Haiku (sends the transcript to the Anthropic API).
+An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. Two alternatives for the cleanup step are one config line away: Apple's on-device model (also fully local) and Claude Haiku (sends the transcript to the Anthropic API). Neither alternative has been tested on a real Mac yet; the default whisper.cpp and Gemma setup has.
 
 ## How it works
 
@@ -22,7 +22,8 @@ release           ─► dictate.sh
 | `dictation.lua` | Hammerspoon module: hotkey, recording, paste, menu bar menu |
 | `dictation_ui.lua` | What you see: the menu bar microphone and the floating pill |
 | `dictate.sh` | Transcribes the clip, runs the cleanup, falls back to the raw text |
-| `config.json` | Hotkey, cleanup backend, timeouts, vocabulary |
+| `config.json` | Hotkey, cleanup backend, timeouts |
+| `vocabulary.example.txt` | A starter word list; the installer copies it to `~/.config/dictation/vocabulary.txt` |
 | `prompt.md` | The cleanup instructions every backend follows. Edit freely. |
 | `launchd/com.dictation.whisper-server.plist` | Keeps whisper.cpp's server running |
 | `launchd/com.dictation.llama-server.plist` | Keeps llama.cpp's server running with the cleanup model |
@@ -45,7 +46,7 @@ cd ~/dictation-tool
 ./install.sh
 ```
 
-The installer does steps 1 to 7 below: it installs the missing Homebrew packages, copies the files, downloads the Whisper model and the cleanup model once each (about 7 GB in all, so the first run takes a while), starts both background servers, hooks the tool into Hammerspoon, and checks that both servers answer. It keeps your `config.json` and `prompt.md` if you already have them, and it's safe to run again, for example after `git pull`.
+The installer does steps 1 to 7 below: it installs the missing Homebrew packages, copies the files, downloads the Whisper model and the cleanup model once each (about 7 GB in all, so the first run takes a while), starts both background servers, hooks the tool into Hammerspoon, and checks that both servers answer. It keeps your `config.json`, `prompt.md` and `vocabulary.txt` if you already have them, and it's safe to run again, for example after `git pull`.
 
 When it finishes, it lists what's left to do by hand: open Hammerspoon, turn it on under Accessibility, and reload its config.
 
@@ -89,6 +90,7 @@ ls /opt/homebrew/bin/whisper-server
 mkdir -p ~/.dictation/models ~/.config/dictation ~/.hammerspoon
 cp dictate.sh parakeet_server.py ~/.dictation/ && chmod +x ~/.dictation/dictate.sh
 cp config.json prompt.md ~/.config/dictation/
+cp -n vocabulary.example.txt ~/.config/dictation/vocabulary.txt
 cp dictation.lua dictation_ui.lua ~/.hammerspoon/
 ```
 
@@ -202,7 +204,9 @@ The microphone menu covers the common settings. Pause and launch at login are ke
 | `overlay_position` | `bottom` | `bottom` centre of the screen you're working on, or `mouse` to show it by the pointer |
 | `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
 | `language` | `en` | Sent to the transcription server |
-| `vocabulary` | a few clinical terms | Biases Whisper and is passed to the cleanup model as spelling hints |
+| `vocabulary_path` | `~/.config/dictation/vocabulary.txt` | Your word list (see below) |
+| `whisper_prompt_chars` | 500 | How much of the word list goes to Whisper; it keeps only about 224 tokens of prompt |
+| `vocabulary` | none | Optional comma-separated terms, added after the file's |
 | `cleanup` | `"llama"` | `"llama"` (local llama-server), `"apple"` (Apple's on-device model), `"anthropic"` (Claude) or `"none"` (raw transcript) |
 | `api_timeout_seconds` | 5 | After this, the raw transcript is pasted. Applies to every backend. |
 | `prompt_path` | `~/.config/dictation/prompt.md` | Your cleanup instructions |
@@ -213,7 +217,9 @@ The microphone menu covers the common settings. Pause and launch at login are ke
 | `effort` | `low` | Claude's effort level; low is fastest |
 | `keychain_service` | `anthropic-dictation` | Keychain item holding your Anthropic key |
 
-The default prompt fixes punctuation, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `prompt.md` to change any of that; every backend gets it as its instructions.
+**Vocabulary.** `~/.config/dictation/vocabulary.txt` holds the names, acronyms and jargon you say often, one per line. Lines starting with `#` are comments. A line such as `cliff -> CLIF` says Whisper tends to write the first when you mean the second. The terms go to Whisper as a prompt, in file order, until `whisper_prompt_chars` is reached, so put the ones Whisper gets wrong at the top. Every term, and each `->` correction, also goes to the cleanup model as spelling hints, and it fixes a misheard word only when the context fits. The file sits in `~/.config/dictation`, outside the repo, and `vocabulary.txt` is in `.gitignore` too, so your list never ends up on GitHub. Changes take effect on the next dictation.
+
+The default prompt fixes punctuation, joins sentences that a pause split with a stray period, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `prompt.md` to change any of that; every backend gets it as its instructions.
 
 **Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, `dictate.sh` strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript. For every backend, output more than twice as long as the transcript also falls back. The console line says which check fired. The thresholds are starting guesses; adjust them in `check_local_output` once you see real output.
 
@@ -227,6 +233,8 @@ The default prompt fixes punctuation, removes filler words and false starts, kee
 Each download stays in `~/.dictation/models/llama` until you delete it.
 
 ## Alternative: Apple's on-device model
+
+Not yet tested on a real Mac.
 
 Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through the Foundation Models framework. Like llama.cpp, nothing leaves the Mac. Unlike it, there's no model to download or server to keep running, and no 6 GB of memory held by llama-server; you can stop that agent if you settle on this.
 
@@ -253,7 +261,9 @@ You should see the cleaned sentence and a line such as `apple-cleanup: 0.80s`. I
 
 ## Alternative: Claude Haiku
 
-Set `"cleanup": "anthropic"` to send the transcript to Claude Haiku 5.5. 
+Not yet tested on a real Mac.
+
+Set `"cleanup": "anthropic"` to send the transcript to Claude Haiku 5.5.
 
 **API key in the Keychain.** Create a key in the Anthropic Console (a separate key with a monthly spend limit is a good idea), then:
 

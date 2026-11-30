@@ -67,6 +67,13 @@ for f in config.json prompt.md; do
     note "added $f"
   fi
 done
+# Your vocabulary is personal, so it's only ever created, never replaced.
+if [ -e "$HOME/.config/dictation/vocabulary.txt" ]; then
+  note "kept your vocabulary.txt"
+else
+  cp "$src/vocabulary.example.txt" "$HOME/.config/dictation/vocabulary.txt"
+  note "added vocabulary.txt; put your own terms in it"
+fi
 
 # --- 3. Whisper model --------------------------------------------------------
 whisper_model="$models/ggml-large-v3-turbo.bin"

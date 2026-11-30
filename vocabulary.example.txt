@@ -1,0 +1,22 @@
+# Dictation vocabulary: words the transcription and cleanup should spell
+# your way. Copied to ~/.config/dictation/vocabulary.txt on install; edit
+# that copy. One term per line. Blank lines and lines starting with # are
+# skipped.
+#
+# Whisper gets the terms from the top of the file until about 500
+# characters, so put the ones that matter most first. The cleanup model
+# gets all of them.
+#
+# "heard -> written" tells the cleanup model about a word Whisper often
+# gets wrong, for example "cliff -> CLIF". The written form also counts as
+# a term.
+
+ARDS
+sepsis
+PEEP
+FiO2
+SpO2
+ECMO
+ICU
+transcriptomic
+Hammerspoon

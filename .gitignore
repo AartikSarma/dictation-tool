@@ -12,5 +12,7 @@ apple-cleanup
 *.zip
 *.part
 
-# Local settings
+# Local settings. Your live vocabulary is ~/.config/dictation/vocabulary.txt,
+# outside the repo; this keeps a personal copy from being committed by mistake.
 .env
+vocabulary.txt

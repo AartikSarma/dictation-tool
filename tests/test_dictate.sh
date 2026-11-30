@@ -33,8 +33,10 @@ write_config() { # model cleanup timeout [apple_guardrails]
   jq -n --arg url "http://127.0.0.1:$port/inference" --arg model "$1" \
     --argjson cleanup "$2" --argjson timeout "$3" --arg prompt "$work/prompt.md" \
     --arg helper "$work/bin/apple-cleanup" --arg guardrails "${4:-permissive}" \
-    --argjson port "$port" '
+    --argjson port "$port" \
+    --arg vocab "${VOCAB_PATH:-$work/no-vocab.txt}" --argjson wchars "${WCHARS:-500}" '
     {transcribe_url: $url, language: "en", vocabulary: "ARDS, PEEP",
+     vocabulary_path: $vocab, whisper_prompt_chars: $wchars,
      cleanup: $cleanup, claude_model: $model, effort: "low",
      api_timeout_seconds: $timeout, keychain_service: "anthropic-dictation",
      prompt_path: $prompt, apple_helper_path: $helper,
@@ -273,6 +275,30 @@ check "llama: server not running logged" grep -q "local model server not running
 jq 'del(.cleanup)' "$work/config.json" > "$work/c2" && mv "$work/c2" "$work/config.json"
 run ok ok
 check "no cleanup key defaults to llama" grep -q "local model server not running" "$work/err"
+
+# --- Vocabulary file -----------------------------------------------------------------
+printf '%s\r\n' "# my terms" "" "  CLIF  " "cliff -> CLIF" "SOFA" "  # indented comment" "tok -> " "ARDS" > "$work/vocab.txt"
+printf 'qSOFA' >> "$work/vocab.txt"   # last line without a newline
+VOCAB_PATH="$work/vocab.txt" write_config claude-haiku-5-5 '"llama"' 2
+run ok
+check "vocab file: run succeeds" test "$code" = 0
+check "vocab file: whisper gets plain terms in file order, deduped, config string merged" \
+  test "$(jq -r .prompt "$work/last_inference.json")" = "CLIF, SOFA, ARDS, qSOFA, PEEP"
+check "vocab file: arrow line's heard word stays out of the whisper prompt" \
+  sh -c '! jq -r .prompt "$1" | grep -qi cliff' _ "$work/last_inference.json"
+check "vocab file: comments and CR stay out of the whisper prompt" \
+  sh -c '! jq -r .prompt "$1" | grep -q "#\|$(printf "\r")\|tok"' _ "$work/last_inference.json"
+check "vocab file: hints carry the terms and the mishearing" \
+  test "$(chat '.body.messages[1].content')" = "<spelling_hints>CLIF, SOFA, ARDS, qSOFA, PEEP
+CLIF is often misheard as \"cliff\"; write CLIF when context fits.</spelling_hints>${NL}<transcript>$RAW</transcript>"
+
+VOCAB_PATH="$work/vocab.txt" WCHARS=16 write_config claude-haiku-5-5 '"llama"' 2
+run ok
+check "whisper prompt is capped at a term boundary" \
+  test "$(jq -r .prompt "$work/last_inference.json")" = "CLIF, SOFA, ARDS"
+check "capped terms still reach the cleanup hints" \
+  sh -c 'jq -r ".body.messages[1].content" "$1" | grep -q "^<spelling_hints>CLIF, SOFA, ARDS, qSOFA, PEEP$"' _ "$work/last_chat.json"
+
 
 kill $server; wait $server 2>/dev/null
 write_config claude-haiku-5-5 true 2
