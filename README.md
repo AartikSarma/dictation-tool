@@ -37,10 +37,10 @@ Assumes Apple silicon and Homebrew in `/opt/homebrew` (get it from [brew.sh](htt
 
 ### Quick install
 
-Clone the repository into your home folder, then run the installer. Put your GitHub user name in place of `YOUR-USER`:
+Clone the repository into your home folder, then run the installer:
 
 ```bash
-gh repo clone YOUR-USER/dictation-tool ~/dictation-tool
+git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-tool
 cd ~/dictation-tool
 ./install.sh
 ```
