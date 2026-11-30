@@ -4,7 +4,8 @@
 -- This module only handles the key, the microphone and the paste. sox's
 -- `rec` records the clip; dictate.sh transcribes it locally and cleans it up
 -- with a local model (or Apple's model, or Claude). Settings live in
--- ~/.config/dictation/config.json.
+-- ~/.config/dictation/config.json. The floating pill that shows the
+-- level and timer is in dictation_overlay.lua.
 --
 -- In ~/.hammerspoon/init.lua:   dictation = require("dictation").start()
 
@@ -21,6 +22,8 @@ local DEFAULTS = {
   restore_clipboard_after_seconds = 0.5,
   rec_path = "/opt/homebrew/bin/rec",
   script_path = "~/.dictation/dictate.sh",
+  overlay = true,                     -- floating pill with level and timer
+  overlay_position = "bottom",        -- or "mouse" to show it by the pointer
 }
 
 -- Holding one of these keys on its own starts recording.
@@ -31,6 +34,12 @@ local MODIFIERS = {
   rightshift = { keycode = 60, flag = "shift" },
   fn         = { keycode = 63, flag = "fn" },
 }
+
+-- The overlay is optional: without the file, or with "overlay": false,
+-- these do nothing.
+local NO_OVERLAY = setmetatable({}, { __index = function() return function() end end })
+local hasOverlay, overlayModule = pcall(require, "dictation_overlay")
+local overlay = NO_OVERLAY
 
 local cfg
 local state = "idle" -- idle -> recording -> stopping -> processing -> idle
@@ -77,7 +86,10 @@ local function paste(text)
   end)
 end
 
-local function finish()
+-- kind is what the overlay flashes before it hides: "done", "raw",
+-- "failed", "empty", or nil to hide it straight away.
+local function finish(kind)
+  overlay.finish(kind)
   if wavPath then os.remove(wavPath) end
   recTask, wavPath, startedAt, cancelled = nil, nil, nil, false
   setState("idle")
@@ -85,27 +97,47 @@ end
 
 local function transcribe()
   setState("processing")
+  overlay.working()
   local releasedAt = hs.timer.secondsSinceEpoch()
   local task = hs.task.new("/bin/bash", function(code, out, err)
     if err and #err > 0 then print(err) end
-    if code == 0 and out and #out > 0 then
-      paste(out)
-    elseif code ~= 0 then
+    local kind = "empty"
+    if code ~= 0 then
+      kind = "failed"
       hs.alert.show("Dictation failed: see the Hammerspoon console")
+    elseif out and #out > 0 then
+      kind = (err or ""):find("pasting raw transcript", 1, true) and "raw" or "done"
+      paste(out)
     end
     print(string.format("dictation: %.2fs from release to done",
       hs.timer.secondsSinceEpoch() - releasedAt))
-    finish()
+    finish(kind)
   end, { expand(cfg.script_path), wavPath })
   if not task:start() then
     hs.alert.show("Dictation: couldn't run " .. cfg.script_path)
-    finish()
+    finish("failed")
   end
+end
+
+-- sox's stderr is mostly progress lines; print only its warnings and errors.
+local function printSoxProblems(err)
+  for line in (err or ""):gsub("\r", "\n"):gmatch("[^\n]+") do
+    if line:find(" FAIL ") or line:find(" WARN ") then print("dictation: rec: " .. line) end
+  end
+end
+
+-- With -S, sox writes a progress line with a peak meter several times a
+-- second while it records. The overlay reads the meter from it, so the
+-- level costs no extra process and nothing on release.
+local function onRecorderOutput(_, _, err)
+  overlay.level(err)
+  printSoxProblems(err)
+  return true
 end
 
 -- sox has finished writing the file (it closes the WAV cleanly on SIGINT).
 local function onRecorderExit(_, _, err)
-  if err and #err > 0 then print("dictation: rec: " .. err) end
+  printSoxProblems(err)
   if maxTimer then maxTimer:stop(); maxTimer = nil end
   local held = hs.timer.secondsSinceEpoch() - startedAt
   if cancelled or held < cfg.min_seconds then
@@ -120,8 +152,8 @@ function M.startRecording()
   wavPath = string.format("%s/dictation-%d.wav",
     hs.fs.temporaryDirectory():gsub("/$", ""), hs.timer.absoluteTime())
   cancelled = false
-  recTask = hs.task.new(cfg.rec_path, onRecorderExit,
-    { "-q", "-c", "1", "-r", "16000", "-b", "16", wavPath })
+  recTask = hs.task.new(cfg.rec_path, onRecorderExit, onRecorderOutput,
+    { "-S", "-c", "1", "-r", "16000", "-b", "16", wavPath })
   if not recTask:start() then
     hs.alert.show("Dictation: couldn't start " .. cfg.rec_path)
     finish()
@@ -129,6 +161,7 @@ function M.startRecording()
   end
   startedAt = hs.timer.secondsSinceEpoch()
   setState("recording")
+  overlay.recording()
   sound("Tink")
   maxTimer = hs.timer.doAfter(cfg.max_seconds, function() M.stopRecording(false) end)
 end
@@ -174,6 +207,8 @@ end
 function M.start()
   M.stop()
   cfg = loadConfig()
+  overlay = (cfg.overlay and hasOverlay) and overlayModule or NO_OVERLAY
+  overlay.configure(cfg.overlay_position)
   menu = hs.menubar.new()
   menu:setMenu({
     { title = "Reload dictation config", fn = M.start },
@@ -195,6 +230,7 @@ function M.stop()
   if watchdog then watchdog:stop(); watchdog = nil end
   if hotkey then hotkey:delete(); hotkey = nil end
   if menu then menu:delete(); menu = nil end
+  overlay.hide()
 end
 
 M._state = function() return state end -- for tests

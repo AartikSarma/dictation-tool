@@ -53,7 +53,7 @@ say "Copying files"
 mkdir -p "$HOME/.dictation" "$llama_cache" "$HOME/.config/dictation" "$HOME/.hammerspoon" "$agents" "$HOME/Library/Logs"
 cp "$src/dictate.sh" "$src/parakeet_server.py" "$HOME/.dictation/"
 chmod +x "$HOME/.dictation/dictate.sh"
-cp "$src/dictation.lua" "$HOME/.hammerspoon/"
+cp "$src/dictation.lua" "$src/dictation_overlay.lua" "$HOME/.hammerspoon/"
 for f in config.json prompt.md; do
   dest="$HOME/.config/dictation/$f"
   if [ -e "$dest" ]; then

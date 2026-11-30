@@ -24,6 +24,7 @@ release           ─► dictate.sh
 | File | What it does |
 |---|---|
 | `dictation.lua` | Hammerspoon module: hotkey, recording, paste, menu bar dot |
+| `dictation_overlay.lua` | The floating pill with the audio level, timer and result |
 | `dictate.sh` | Transcribes the clip, runs the cleanup, falls back to the raw text |
 | `config.json` | Hotkey, cleanup backend, timeouts, vocabulary |
 | `prompt.md` | The cleanup instructions every backend follows. Edit freely. |
@@ -109,7 +110,7 @@ ls /opt/homebrew/bin/whisper-server
 mkdir -p ~/.dictation/models ~/.config/dictation ~/.hammerspoon
 cp dictate.sh parakeet_server.py ~/.dictation/ && chmod +x ~/.dictation/dictate.sh
 cp config.json prompt.md ~/.config/dictation/
-cp dictation.lua ~/.hammerspoon/
+cp dictation.lua dictation_overlay.lua ~/.hammerspoon/
 ```
 
 **3. Whisper model** (about 1.6 GB, one-time download)
@@ -198,6 +199,7 @@ That's the whole install. The two sections after "Configuration" cover the optio
 ## Using it
 
 - **Hold Right Option** to talk; release to paste. Presses under 0.3 s are ignored.
+- **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech" or "Failed" and fades out. It never takes focus, and clicks go straight through it.
 - **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
@@ -212,6 +214,8 @@ Edit `~/.config/dictation/config.json`, then Hammerspoon menu › Reload Config 
 | `min_seconds` / `max_seconds` | 0.3 / 300 | Shortest press that counts; longest recording |
 | `sounds` | true | A "Tink" when recording starts |
 | `restore_clipboard_after_seconds` | 0.5 | Raise it if a slow app pastes your old clipboard |
+| `overlay` | true | The floating pill; `false` hides it |
+| `overlay_position` | `bottom` | `bottom` centre of the screen you're working on, or `mouse` to show it by the pointer |
 | `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
 | `language` | `en` | Sent to the transcription server |
 | `vocabulary` | a few clinical terms | Biases Whisper and is passed to the cleanup model as spelling hints |
@@ -345,9 +349,9 @@ Connections to 127.0.0.1 aren't filtered. curl is signed by Apple, and LuLu allo
 These run on Linux or macOS with mocks; no model, API key or microphone needed.
 
 - `tests/test_dictate.sh`, 97 checks: each cleanup backend's request, fallbacks and drift checks, the config switch, the Keychain, and a missing or empty recording.
-- `tests/test_dictation.lua`, 19 checks: the hotkey state machine, paste and clipboard restore.
+- `tests/test_dictation.lua`, 37 checks: the hotkey state machine, paste and clipboard restore, and the overlay (sox meter parsing, timer, each end state, clicks passing through, switching it off).
 - `tests/test_parakeet_server.py`, 3 checks: multipart handling of the Parakeet server.
-- `tests/test_install.sh`, 59 checks: the installer and uninstaller against stand-ins for Homebrew, launchctl, curl and llama-server, in a throwaway home folder, including re-runs, a failed download and shellcheck.
+- `tests/test_install.sh`, 61 checks: the installer and uninstaller against stand-ins for Homebrew, launchctl, curl and llama-server, in a throwaway home folder, including re-runs, a failed download and shellcheck.
 
 ```bash
 bash tests/test_install.sh
@@ -364,9 +368,14 @@ python3 tests/test_parakeet_server.py
 
 **Not yet run on a Mac**, in rough order of risk:
 
+- **The overlay:** tested against a fake Hammerspoon only. The level comes from sox's progress meter (`rec -S`); if sox doesn't print it when Hammerspoon starts it, the bars stay flat but the timer and states still work. Set `"overlay": false` if the pill gets in the way.
 - **install.sh and uninstall.sh:** tested on Linux against stand-ins only. The model download runs llama-server once on port 8199 and waits for the model to load; how long that takes, and whether the cache file name matches the installer's check, are untested. If the check misses, the installer says so and names the log.
 - **The Apple helper has never been compiled.** Its API calls were checked against Apple's current documentation, but a renamed parameter would be a one-line compile fix. Untested too: whether macOS rate-limits a helper started from Hammerspoon, first-run speed after idle, and how often it declines clinical text. Each of these falls back to the raw transcript and says why.
 - **Claude:** the request matches the documented Messages API (Haiku 5.5, `anthropic-version: 2026-10-21`, thinking off, effort low) but hasn't been sent to the real API.
 - **Gemma 4 E2B and Qwen3:** the alternative model names come from Unsloth's docs and haven't been downloaded.
 - **Parakeet:** the HTTP layer is tested; the `parakeet_mlx` calls and model name are from its README.
 - **Latency:** watch the timing line in the Hammerspoon console. Long dictations may pass the 5-second cleanup limit; raise `api_timeout_seconds` if they do.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
