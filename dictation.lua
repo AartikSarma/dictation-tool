@@ -26,6 +26,7 @@ local DEFAULTS = {
   script_path = "~/.dictation/dictate.sh",
   overlay = true,                     -- floating pill with level and timer
   overlay_position = "bottom",        -- or "mouse" to show it by the pointer
+  cursor_context = true,              -- read the text before the cursor (local backends only)
 }
 
 -- Holding one of these keys on its own starts recording.
@@ -46,6 +47,7 @@ local overlay = NO_OVERLAY
 local cfg
 local state = "idle" -- idle -> recording -> stopping -> processing -> idle
 local recTask, wavPath, startedAt, cancelled, maxTimer
+local contextPath, spaceBefore -- the text before the cursor, if read; add a space when pasting?
 local menu, taps, hotkey, watchdog = nil, {}, nil, nil
 local transcriberDown = false -- last known: is the transcription server off?
 
@@ -177,9 +179,83 @@ local function sound(name)
   end
 end
 
+-- Text before the cursor ------------------------------------------------------
+
+local CONTEXT_CHARS = 1000
+
+-- Byte position in s just before the given number of UTF-16 code units,
+-- the unit macOS Accessibility counts text in.
+local function utf16ToByte(s, units)
+  local count = 0
+  for pos, code in utf8.codes(s) do
+    if count >= units then return pos - 1 end
+    count = count + (code >= 0x10000 and 2 or 1)
+  end
+  return #s
+end
+
+-- Reads up to CONTEXT_CHARS characters before the cursor in the focused text
+-- field through macOS Accessibility. It never uses the clipboard or sends
+-- keystrokes, skips password fields, and returns nil whenever the app doesn't
+-- expose its text this way (many browsers and Electron apps don't).
+function M.readCursorContext()
+  local ax = hs.axuielement
+  if not ax then return nil end
+  local ok, text, cut = pcall(function()
+    local system = ax.systemWideElement()
+    pcall(function() system:setTimeout(0.25) end) -- don't hang on a busy app
+    local el = system:attributeValue("AXFocusedUIElement")
+    if not el then return nil end
+    if el:attributeValue("AXRole") == "AXSecureTextField"
+      or el:attributeValue("AXSubrole") == "AXSecureTextField" then return nil end
+    local range = el:attributeValue("AXSelectedTextRange")
+    if type(range) ~= "table" or type(range.location) ~= "number" or range.location <= 0 then
+      return nil
+    end
+    local start = math.max(0, range.location - CONTEXT_CHARS)
+    local before = el:parameterizedAttributeValue("AXStringForRange",
+      { location = start, length = range.location - start })
+    if type(before) ~= "string" then
+      local value = el:attributeValue("AXValue")
+      if type(value) ~= "string" then return nil end
+      before, start = value:sub(1, utf16ToByte(value, range.location)), 0
+    end
+    return before, start > 0
+  end)
+  if not ok or type(text) ~= "string" then return nil end
+  local n = utf8.len(text)
+  if not n then return nil end
+  if n > CONTEXT_CHARS then text, cut = text:sub(utf8.offset(text, -CONTEXT_CHARS)), true end
+  if cut then text = text:gsub("^%S*%s+", "", 1) end -- start at a whole word
+  if not text:find("%S") then return nil end
+  return text
+end
+
+local function usesContext()
+  return cfg.cursor_context ~= false and cfg.cleanup ~= "anthropic" and cfg.cleanup ~= true
+end
+
+-- Saves the text before the cursor for dictate.sh, next to the clip. The
+-- file holds only what was already on screen and is deleted with the clip.
+local function captureContext()
+  contextPath, spaceBefore = nil, false
+  if not usesContext() then return end
+  local text = M.readCursorContext()
+  if not text then return end
+  local path = wavPath:gsub("%.wav$", "-context.txt")
+  local f = io.open(path, "w")
+  if not f then return end
+  f:write(text)
+  f:close()
+  contextPath = path
+  -- "the patient|" needs a space before the pasted words; "the patient |" doesn't.
+  spaceBefore = text:find("[%w%.,;:!?%)%]}\"']$") ~= nil
+end
+
 -- Paste text at the cursor, then put the old clipboard back. The transient
 -- marker asks clipboard managers not to keep the dictated text.
 local function paste(text)
+  if spaceBefore and text:find("^[^%s%.,;:!?%)]") then text = " " .. text end
   local saved = hs.pasteboard.readAllData()
   hs.pasteboard.writeAllData({
     ["public.utf8-plain-text"] = text,
@@ -200,7 +276,9 @@ end
 local function finish(kind)
   overlay.finish(kind)
   if wavPath then os.remove(wavPath) end
+  if contextPath then os.remove(contextPath) end
   recTask, wavPath, startedAt, cancelled = nil, nil, nil, false
+  contextPath, spaceBefore = nil, false
   setState("idle")
 end
 
@@ -224,7 +302,7 @@ local function transcribe()
     print(string.format("dictation: %.2fs from release to done",
       hs.timer.secondsSinceEpoch() - releasedAt))
     finish(kind)
-  end, { expand(cfg.script_path), wavPath })
+  end, { expand(cfg.script_path), wavPath, contextPath })
   if not task:start() then
     hs.alert.show("Dictation: couldn't run " .. cfg.script_path)
     finish("failed")
@@ -285,6 +363,7 @@ function M.startRecording()
   setState("recording")
   overlay.recording()
   sound("Tink")
+  captureContext() -- after the mic is open, so a slow app costs no audio
   maxTimer = hs.timer.doAfter(cfg.max_seconds, function() M.stopRecording(false) end)
 end
 
@@ -369,6 +448,7 @@ local function settingsMenu()
   local servers = M.servers()
   local status = serverStatus(servers)
   local launchAtLogin = hs.autoLaunch()
+  local toClaude = current == "anthropic" or cfg.cleanup == true
   return {
     { title = "Servers: " .. status, disabled = true },
     { title = "Stop servers", disabled = not servers.any, fn = M.stopServers },
@@ -380,6 +460,9 @@ local function settingsMenu()
     { title = "Hotkey", menu = hotkeys },
     { title = "Sounds", checked = cfg.sounds, fn = function() M.set("sounds", tostring(not cfg.sounds)) end },
     { title = "Show overlay", checked = cfg.overlay, fn = function() M.set("overlay", tostring(not cfg.overlay)) end },
+    { title = "Use text before cursor" .. (toClaude and " (off with Claude)" or ""),
+      checked = cfg.cursor_context ~= false and not toClaude, disabled = toClaude,
+      fn = function() M.set("cursor_context", tostring(cfg.cursor_context == false)) end },
     { title = "-" },
     { title = "Reload dictation config", fn = M.start },
     { title = "Open config", fn = function() hs.execute("open -t '" .. M.config_path .. "'") end },

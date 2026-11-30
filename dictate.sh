@@ -12,7 +12,11 @@
 #        "none"       no cleanup
 #   3. If step 2 fails for any reason, print the raw transcript instead.
 #
-# Usage: dictate.sh /path/to/clip.wav
+# Usage: dictate.sh /path/to/clip.wav [/path/to/context.txt]
+# The optional second file holds the text just before the cursor, read by
+# Hammerspoon when recording started. It helps Whisper and the local cleanup
+# models with names, casing and unfinished sentences, and is never sent to
+# Claude.
 # Exit 0 with text (or nothing, if no speech) on stdout; exit 2 if
 # transcription failed. Timings and errors go to stderr, which Hammerspoon
 # prints in its console. Transcripts are never written to disk or logs.
@@ -28,7 +32,8 @@ API_URL="${DICTATION_API_URL:-https://api.anthropic.com/v1/messages}" # override
 
 NL=$'\n'
 log() { printf 'dictate: %s\n' "$*" >&2; }
-wav="${1:?usage: dictate.sh clip.wav}"
+wav="${1:?usage: dictate.sh clip.wav [context.txt]}"
+context_file="${2:-}"
 
 # Read every setting in one jq call; @sh quotes each value for eval.
 # "cleanup" was true/false in the first version: true means "anthropic".
@@ -39,6 +44,7 @@ settings=$(jq -r '
   @sh "VOCAB=\(.vocabulary // "")",
   @sh "VOCAB_FILE=\(.vocabulary_path // "~/.config/dictation/vocabulary.txt")",
   @sh "WHISPER_PROMPT_CHARS=\(.whisper_prompt_chars // 500)",
+  @sh "CURSOR_CONTEXT=\(if .cursor_context == false then "off" else "on" end)",
   @sh "CLEANUP=\(.cleanup | if . == false then "none" elif . == true then "anthropic" elif . == null then "llama" else . end)",
   @sh "MODEL=\(.claude_model // "claude-haiku-5-5")",
   @sh "EFFORT=\(.effort // "low")",
@@ -53,6 +59,17 @@ eval "$settings"
 PROMPT_FILE="${PROMPT_FILE/#\~/$HOME}"
 VOCAB_FILE="${VOCAB_FILE/#\~/$HOME}"
 APPLE_HELPER="${APPLE_HELPER/#\~/$HOME}"
+
+# --- Text before the cursor --------------------------------------------------
+# Hammerspoon sends at most 1,000 characters; this caps it again in bytes,
+# as a guard. Only the local backends get it: with "anthropic" it would
+# leave the Mac, so it's dropped there.
+context=""
+if [ -n "$context_file" ] && [ -r "$context_file" ] && [ "$CURSOR_CONTEXT" = on ] &&
+   [ "$CLEANUP" != anthropic ]; then
+  context=$(cat "$context_file")
+  [ ${#context} -le 4000 ] || { context=${context: -4000}; context=${context#*[[:space:]]}; }
+fi
 
 # --- Vocabulary --------------------------------------------------------------
 # vocabulary.txt holds one term per line; blank lines and lines starting with
@@ -100,6 +117,22 @@ while IFS= read -r t; do
   if [ ${#next} -le "$WHISPER_PROMPT_CHARS" ]; then whisper_prompt=$next; else whisper_full=1; fi
 done <<< "$terms"
 hints="$hint_terms"
+# Whatever room the vocabulary leaves goes to the last ~200 characters before
+# the cursor, starting at a word, so Whisper hears the dictation as a
+# continuation. The vocabulary always comes first.
+if [ -n "$context" ]; then
+  room=$(( WHISPER_PROMPT_CHARS - ${#whisper_prompt} - 1 ))
+  [ "$room" -le 200 ] || room=200
+  if [ "$room" -ge 20 ]; then
+    tail_text=${context//$NL/ }
+    if [ ${#tail_text} -gt "$room" ]; then
+      tail_text=${tail_text: -$room}
+      case $tail_text in *' '*) tail_text=${tail_text#* } ;; esac
+    fi
+    trim "$tail_text"
+    [ -z "$REPLY" ] || whisper_prompt="${whisper_prompt:+$whisper_prompt }$REPLY"
+  fi
+fi
 [ -n "$fixes" ] && hints="${hints:+$hints$NL}${fixes%"$NL"}"
 
 # --- 1. Transcribe locally -------------------------------------------------
@@ -151,6 +184,7 @@ esac
 
 # Every backend gets prompt.md as instructions and this as the message.
 message="<transcript>$raw</transcript>"
+[ -n "$context" ] && message="<preceding_text>$context</preceding_text>$NL$message"
 [ -n "$hints" ] && message="<spelling_hints>$hints</spelling_hints>$NL$message"
 
 # --- 2a. Clean up with Claude ----------------------------------------------
@@ -290,7 +324,7 @@ clean_with_apple() { # sets clean and t_cleanup, or falls back
 # transcript or uses mostly words the speaker never said.
 check_local_output() {
   clean=$(jq -rn --arg c "$clean" \
-    '$c | gsub("</?(transcript|spelling_hints)>"; "") | sub("^\\s+"; "") | sub("\\s+$"; "")')
+    '$c | gsub("</?(transcript|spelling_hints|preceding_text)>"; "") | sub("^\\s+"; "") | sub("\\s+$"; "")')
   if [ "${#raw}" -ge 40 ] && [ $(( ${#clean} * 3 )) -lt "${#raw}" ]; then
     fallback "$backend cleanup was much shorter than the transcript"
   fi

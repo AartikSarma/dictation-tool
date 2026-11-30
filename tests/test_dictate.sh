@@ -50,7 +50,7 @@ run() { # scenario [local-model scenario] -> sets out, err, code
   rm -f "$work/last_messages.json" "$work/last_chat.json" "$work/apple_args" "$work/apple_stdin"
   out=$(DICTATION_CONFIG="$work/config.json" \
         DICTATION_API_URL="http://127.0.0.1:$port/v1/messages" \
-        bash "$root/dictate.sh" "$work/clip.wav" 2>"$work/err")
+        bash "$root/dictate.sh" "$work/clip.wav" ${CTX:+"$CTX"} 2>"$work/err")
   code=$?
   err=$(cat "$work/err")
 }
@@ -298,6 +298,48 @@ check "whisper prompt is capped at a term boundary" \
   test "$(jq -r .prompt "$work/last_inference.json")" = "CLIF, SOFA, ARDS"
 check "capped terms still reach the cleanup hints" \
   sh -c 'jq -r ".body.messages[1].content" "$1" | grep -q "^<spelling_hints>CLIF, SOFA, ARDS, qSOFA, PEEP$"' _ "$work/last_chat.json"
+
+
+# --- Text before the cursor -------------------------------------------------------
+printf 'Notes for Dr. Okafor:\nthe patient on ECMO' > "$work/ctx.txt"
+write_config claude-haiku-5-5 '"llama"' 2
+CTX="$work/ctx.txt" run ok
+check "context: run succeeds" test "$code" = 0 -a "$out" = "$CLEAN"
+check "context: whisper prompt is vocabulary, then the text before the cursor" \
+  test "$(jq -r .prompt "$work/last_inference.json")" = "ARDS, PEEP Notes for Dr. Okafor: the patient on ECMO"
+check "context: local model sees it as preceding text, before the transcript" \
+  test "$(chat '.body.messages[1].content')" = "<spelling_hints>ARDS, PEEP</spelling_hints>
+<preceding_text>Notes for Dr. Okafor:
+the patient on ECMO</preceding_text>${NL}<transcript>$RAW</transcript>"
+
+WCHARS=40 write_config claude-haiku-5-5 '"llama"' 2
+CTX="$work/ctx.txt" run ok
+check "context: whisper gets only the last whole words that fit after the vocabulary" \
+  test "$(jq -r .prompt "$work/last_inference.json")" = "ARDS, PEEP Okafor: the patient on ECMO"
+WCHARS=20 write_config claude-haiku-5-5 '"llama"' 2
+CTX="$work/ctx.txt" run ok
+check "context: no room left means the vocabulary alone" \
+  test "$(jq -r .prompt "$work/last_inference.json")" = "ARDS, PEEP"
+
+write_config claude-haiku-5-5 '"apple"' 2
+CTX="$work/ctx.txt" run ok
+check "context: Apple's model gets it too" grep -q "<preceding_text>Notes for Dr. Okafor:" "$work/apple_stdin"
+
+write_config claude-haiku-5-5 true 2
+CTX="$work/ctx.txt" run ok
+check "context: never sent to Claude" sh -c '! grep -q "Okafor" "$1"' _ "$work/last_messages.json"
+check "context: not in the whisper prompt with Claude either" \
+  test "$(jq -r .prompt "$work/last_inference.json")" = "ARDS, PEEP"
+
+write_config claude-haiku-5-5 '"llama"' 2
+jq '.cursor_context = false' "$work/config.json" > "$work/c2" && mv "$work/c2" "$work/config.json"
+CTX="$work/ctx.txt" run ok
+check "context: cursor_context false ignores the file" \
+  sh -c '! grep -q "Okafor" "$1" "$2"' _ "$work/last_chat.json" "$work/last_inference.json"
+
+write_config claude-haiku-5-5 '"llama"' 2
+CTX="$work/missing.txt" run ok
+check "context: a missing file is fine" test "$code" = 0 -a "$out" = "$CLEAN"
 
 
 kill $server; wait $server 2>/dev/null

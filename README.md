@@ -168,7 +168,7 @@ echo 'dictation = require("dictation").start()' >> ~/.hammerspoon/init.lua
 
 Open Hammerspoon, then:
 
-- System Settings › Privacy & Security › Accessibility: turn on Hammerspoon. It needs this to see the key and to press ⌘V.
+- System Settings › Privacy & Security › Accessibility: turn on Hammerspoon. It needs this to see the key, press ⌘V and read the text before the cursor.
 - Hammerspoon menu › Reload Config. A small microphone appears in the menu bar.
 - Hold Right Option, say a sentence, let go. The first recording should trigger a microphone prompt for Hammerspoon; allow it.
 - In Hammerspoon's preferences, turn off "Check for updates" and "Send crash data" if you want it fully offline.
@@ -186,6 +186,7 @@ That's the whole install. The two sections after "Configuration" cover the optio
 - **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across reloads and restarts. The servers keep running; stop them too if you want the memory back.
 - **Launch at login** starts Hammerspoon, and with it dictation, when you log in. The servers start at login on their own unless you've stopped them.
 - **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
+- **Text before the cursor.** When you start talking, the tool reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, skips password fields, and adds a space before the pasted text when one is needed. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit (not yet tried on a real Mac). Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac: it's off whenever the cleanup is Claude Haiku, and **Use text before cursor** in the menu turns it off altogether.
 - **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
@@ -204,6 +205,7 @@ The microphone menu covers the common settings. Pause and launch at login are ke
 | `overlay_position` | `bottom` | `bottom` centre of the screen you're working on, or `mouse` to show it by the pointer |
 | `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
 | `language` | `en` | Sent to the transcription server |
+| `cursor_context` | true | Read the text before the cursor for Whisper and the local cleanup models; never used with Claude |
 | `vocabulary_path` | `~/.config/dictation/vocabulary.txt` | Your word list (see below) |
 | `whisper_prompt_chars` | 500 | How much of the word list goes to Whisper; it keeps only about 224 tokens of prompt |
 | `vocabulary` | none | Optional comma-separated terms, added after the file's |
@@ -327,6 +329,7 @@ It listens on the same port, so nothing else changes. Parakeet ignores the vocab
 ## Privacy
 
 - **Network.** With the default llama cleanup, `dictate.sh` makes two requests, both to 127.0.0.1: the clip to whisper-server on port 8178 and the transcript to llama-server on port 8179. Both servers listen on 127.0.0.1 only; llama-server runs in offline mode after the one-time download. Apple cleanup makes only the first request and runs the model inside macOS. Only `"cleanup": "anthropic"` sends anything off the machine, to `https://api.anthropic.com/v1/messages`. Hammerspoon and sox need no network.
+- **Text before the cursor.** Read only for the local backends and never sent off the Mac. It's saved next to the clip in `$TMPDIR` for `dictate.sh` and deleted with it.
 - **Nothing kept.** The WAV lives in your private `$TMPDIR` and is deleted after each run. Transcripts go to curl and the helper on stdin, so they never appear in `ps`, and stay in memory; logs show timings and error reasons only.
 
 ## Troubleshooting

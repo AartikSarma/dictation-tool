@@ -460,6 +460,97 @@ check("launch at login unticked when off", not item(items, "Launch at login").ch
 item(items, "Launch at login").fn()
 check("ticking it turns on hs.autoLaunch", autoLaunch == true and item(menu.menu(), "Launch at login").checked)
 
+-- 12. The text before the cursor, read through Accessibility.
+local tmpDir = os.tmpname(); os.remove(tmpDir); os.execute("mkdir -p " .. tmpDir)
+hs.fs.temporaryDirectory = function() return tmpDir .. "/" end
+local ctxPath = tmpDir .. "/dictation-123456-context.txt"
+local field = { AXRole = "AXTextArea", AXSelectedTextRange = { location = 12, length = 0 },
+                AXValue = "Hello world, and the rest" }
+local axCalls, stringForRange = 0, true
+hs.axuielement = { systemWideElement = function()
+  return {
+    setTimeout = function() end,
+    attributeValue = function(_, name)
+      axCalls = axCalls + 1
+      if name ~= "AXFocusedUIElement" then return nil end
+      return {
+        attributeValue = function(_, k) return field[k] end,
+        parameterizedAttributeValue = function(_, k, r)
+          if k ~= "AXStringForRange" or not stringForRange then return nil end
+          return field.AXValue:sub(r.location + 1, r.location + r.length) -- ASCII only
+        end,
+      }
+    end,
+  }
+end }
+local function readCtx() local f = io.open(ctxPath); if not f then return nil end
+  local t = f:read("a"); f:close(); return t end
+local function dictateWith(out) -- returns the dictate.sh task and what was in the context file
+  pressRightOption(); now = now + 1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
+  local t, saved = tasks[#tasks], readCtx()
+  t.callback(0, out, "")
+  return t, saved
+end
+configJSON = { hotkey = { modifier = "rightalt" }, sounds = false, cleanup = "llama" }
+d.start()
+local t, saved = dictateWith("and more.")
+check("context: file passed to dictate.sh", t.args[3] == ctxPath and saved == "Hello world,")
+check("context: a space goes before words pasted after a comma",
+  pasted[#pasted]["public.utf8-plain-text"] == " and more.")
+check("context: file deleted afterwards", readCtx() == nil)
+check("context: never touches the clipboard before pasting",
+  pasted[#pasted]["public.utf8-plain-text"] == " and more." and keystrokes[#keystrokes] == "cmd+v")
+
+field.AXSelectedTextRange = { location = 13, length = 0 } -- after "Hello world, "
+t = dictateWith("and more.")
+check("context: no extra space after a space", pasted[#pasted]["public.utf8-plain-text"] == "and more.")
+t = dictateWith(", then this.")
+check("context: no space before leading punctuation", pasted[#pasted]["public.utf8-plain-text"] == ", then this.")
+
+stringForRange = false
+field.AXValue = "Pt 😀 has ARDS"; field.AXSelectedTextRange = { location = 6, length = 0 } -- 😀 is 2 UTF-16 units
+t, saved = dictateWith("x")
+check("context: falls back to AXValue, counting UTF-16 units", saved == "Pt 😀 ")
+stringForRange = true
+
+field.AXValue = string.rep("word ", 300); field.AXSelectedTextRange = { location = 1500, length = 0 }
+t, saved = dictateWith("x")
+check("context: at most 1,000 characters, starting at a whole word",
+  #saved <= 1000 and saved:sub(1, 5) == "word " and saved:sub(-5) == "word ")
+
+field.AXSelectedTextRange = { location = 0, length = 0 }
+t = dictateWith("Start.")
+check("context: nothing before the cursor means no file", t.args[3] == nil)
+
+field.AXSelectedTextRange = { location = 12, length = 0 }; field.AXValue = "Hello world, and the rest"
+field.AXSubrole = "AXSecureTextField"
+t = dictateWith("x")
+check("context: password fields are never read", t.args[3] == nil)
+field.AXSubrole = nil
+
+configJSON.cleanup = "anthropic"; d.start(); axCalls = 0
+t = dictateWith("x")
+check("context: never read when Claude does the cleanup", t.args[3] == nil and axCalls == 0)
+configJSON.cleanup = "llama"; configJSON.cursor_context = false; d.start()
+t = dictateWith("x")
+check("context: off in config means not read", t.args[3] == nil and axCalls == 0)
+configJSON.cursor_context = nil; d.start()
+
+local realAX = hs.axuielement
+hs.axuielement = { systemWideElement = function() error("AX unavailable") end }
+t = dictateWith("x")
+check("context: an Accessibility error just skips it", t.args[3] == nil and d._state() == "idle")
+hs.axuielement = realAX
+
+menu = menus[#menus]
+check("menu: text before cursor ticked by default", item(menu.menu(), "Use text before cursor").checked)
+configJSON.cleanup = "anthropic"; d.start(); menu = menus[#menus]
+local ctxItem = item(menu.menu(), "Use text before cursor")
+check("menu: greyed out and unticked with Claude", ctxItem.disabled and not ctxItem.checked and
+  ctxItem.title:find("off with Claude", 1, true))
+configJSON.cleanup = "llama"; d.start()
+os.execute("rm -rf " .. tmpDir)
+
 os.execute("rm -rf " .. stubDir)
 
 print(pass .. " passed, " .. fail .. " failed")
