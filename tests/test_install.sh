@@ -60,14 +60,24 @@ if [ -n "$out" ] && [ "$out" != /dev/null ]; then echo model > "$out"; fi
 exit 0
 EOF
 # llama-server, run by install.sh only to download: writes the model into
-# LLAMA_CACHE the way llama.cpp names it, then serves until killed.
+# LLAMA_CACHE the way llama.cpp does, then serves until killed. Current
+# llama.cpp uses the Hugging Face layout (the .gguf in snapshots/ is a
+# symlink into blobs/); older versions wrote one flat file.
 cat > "$stubs/llama-server" <<EOF
 #!/bin/bash
 echo "llama-server \$*" >> "\$STUB_DIR/calls.log"
 rm -f "\$STUB_DIR/dl_ready"
 [ -e "\$STUB_DIR/download_fails" ] && { echo "error: download failed"; exit 1; }
 repo=\${2%%:*}; quant=\${2##*:}
-echo gguf > "\$LLAMA_CACHE/\${repo//\//_}_\${repo##*/}-\$quant.gguf"
+file=\${repo##*/}; file=\${file%-GGUF}-\$quant.gguf
+if [ -e "\$STUB_DIR/flat_cache" ]; then
+  echo gguf > "\$LLAMA_CACHE/\${repo//\//_}_\$file"
+else
+  dir="\$LLAMA_CACHE/models--\${repo//\//--}"
+  mkdir -p "\$dir/blobs" "\$dir/snapshots/0123abc"
+  echo gguf > "\$dir/blobs/sha256-0123abc"
+  ln -sf ../../blobs/sha256-0123abc "\$dir/snapshots/0123abc/\$file"
+fi
 touch "\$STUB_DIR/dl_ready"
 exec "$real_sleep" 30
 EOF
@@ -115,7 +125,8 @@ check "prompt.md copied" cmp -s "$root/prompt.md" "$H/.config/dictation/prompt.m
 check "whisper model downloaded" test -s "$H/.dictation/models/ggml-large-v3-turbo.bin"
 check "no partial whisper file left" test ! -e "$H/.dictation/models/ggml-large-v3-turbo.bin.part"
 check "llama model downloaded with Gemma 4 E4B" grep -q "llama-server -hf bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M --host 127.0.0.1 --port 8199" <(calls)
-check "llama model in the cache" sh -c 'ls "$1"/*gemma-4-E4B-it*Q4_K_M*.gguf' _ "$H/.dictation/models/llama"
+check "llama model in the cache (Hugging Face layout, symlinked)" sh -c 'test -L "$1"/models--bartowski--google_gemma-4-E4B-it-GGUF/snapshots/*/google_gemma-4-E4B-it-Q4_K_M.gguf' _ "$H/.dictation/models/llama"
+check "finds the symlinked model after downloading" sh -c '! printf "%s" "$1" | grep -q "no matching .gguf"' _ "$out"
 check "download server stopped" sh -c '! pgrep -fx "$1 30" >/dev/null' _ "$real_sleep"
 for name in whisper-server llama-server; do
   plist="$H/Library/LaunchAgents/com.dictation.$name.plist"
@@ -152,8 +163,24 @@ check "LLAMA_MODEL: downloads that model" grep -q "llama-server -hf unsloth/gemm
 check "LLAMA_MODEL: plist uses it" grep -q "unsloth/gemma-4-E2B-it-GGUF:Q4_K_M" "$H/Library/LaunchAgents/com.dictation.llama-server.plist"
 check "LLAMA_MODEL: plist drops the default" sh -c '! grep -q "gemma-4-E4B" "$1"' _ "$H/Library/LaunchAgents/com.dictation.llama-server.plist"
 
+# --- Older llama.cpp: one flat .gguf file in the cache ----------------------------------
+reset_calls; touch "$stubs/flat_cache"
+run_install LLAMA_MODEL=unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M
+check "flat cache file: install succeeds" test "$code" = 0
+check "flat cache file: model found" sh -c 'test -f "$1"/unsloth_Qwen3-4B-Instruct-2507-GGUF_Qwen3-4B-Instruct-2507-Q4_K_M.gguf' _ "$H/.dictation/models/llama"
+reset_calls
+run_install LLAMA_MODEL=unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M
+check "flat cache file: not downloaded again" sh -c '! grep -q "^llama-server" "$1"' _ "$stubs/calls.log"
+rm -f "$stubs/flat_cache"
+
+# --- A half-finished download leaves a dangling symlink: download again -----------------
+rm -f "$H/.dictation/models/llama/"models--unsloth--gemma-4-E2B-it-GGUF/blobs/*
+reset_calls
+run_install LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M
+check "dangling symlink: downloads again" grep -q "llama-server -hf unsloth/gemma-4-E2B-it-GGUF:Q4_K_M --host" <(calls)
+
 # --- Failures ---------------------------------------------------------------------
-rm -f "$H/.dictation/models/llama/"*E2B*
+rm -rf "$H/.dictation/models/llama/"*E2B*
 touch "$stubs/download_fails"
 run_install LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M
 check "failed download stops the install" test "$code" != 0

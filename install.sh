@@ -124,7 +124,7 @@ model_stem=${repo##*/}
 model_stem=${model_stem%-GGUF}
 model_stem=${model_stem#google_}
 model_cached() {
-  find "$llama_cache" -type f -iname "*${model_stem}*${quant}*.gguf" 2>/dev/null | grep -q .
+  find -L "$llama_cache" -type f -iname "*${model_stem}*${quant}*.gguf" 2>/dev/null | grep -q .
 }
 
 if model_cached; then

@@ -353,7 +353,7 @@ These run on Linux or macOS with mocks; no model, API key or microphone needed.
 - `tests/test_dictate.sh`, 97 checks: each cleanup backend's request, fallbacks and drift checks, the config switch, the Keychain, and a missing or empty recording.
 - `tests/test_dictation.lua`, 52 checks: the hotkey state machine, paste and clipboard restore, the menu bar icons, the settings menu's edits to config.json, and the overlay (sox meter parsing, timer, each end state, clicks passing through, switching it off).
 - `tests/test_parakeet_server.py`, 3 checks: multipart handling of the Parakeet server.
-- `tests/test_install.sh`, 61 checks: the installer and uninstaller against stand-ins for Homebrew, launchctl, curl and llama-server, in a throwaway home folder, including re-runs, a failed download and shellcheck.
+- `tests/test_install.sh`, 66 checks: the installer and uninstaller against stand-ins for Homebrew, launchctl, curl and llama-server, in a throwaway home folder, including re-runs, a failed download and shellcheck.
 
 ```bash
 bash tests/test_install.sh
@@ -371,7 +371,7 @@ python3 tests/test_parakeet_server.py
 **Not yet run on a Mac**, in rough order of risk:
 
 - **The menu bar microphone, its settings menu and the overlay:** tested against a fake Hammerspoon only. If the microphone doesn't draw, the menu bar falls back to the old `◦` and `●` text. The level comes from sox's progress meter (`rec -S`); if sox doesn't print it when Hammerspoon starts it, the bars stay flat but the timer and states still work. Set `"overlay": false` if the pill gets in the way.
-- **install.sh and uninstall.sh:** tested on Linux against stand-ins only. The model download runs llama-server once on port 8199 and waits for the model to load; how long that takes, and whether the cache file name matches the installer's check, are untested. If the check misses, the installer says so and names the log.
+- **install.sh and uninstall.sh:** tested on Linux against stand-ins only. The model download runs llama-server once on port 8199 and waits for the model to load. The first run on a Mac downloaded the model but missed it in the cache, because llama.cpp stores it as a symlink; the check now follows symlinks, and the tests cover that layout. Running `./install.sh` again picks up a model that's already downloaded.
 - **The Apple helper has never been compiled.** Its API calls were checked against Apple's current documentation, but a renamed parameter would be a one-line compile fix. Untested too: whether macOS rate-limits a helper started from Hammerspoon, first-run speed after idle, and how often it declines clinical text. Each of these falls back to the raw transcript and says why.
 - **Claude:** the request matches the documented Messages API (Haiku 5.5, `anthropic-version: 2026-10-21`, thinking off, effort low) but hasn't been sent to the real API.
 - **Gemma 4 E2B and Qwen3:** the alternative model names come from Unsloth's docs and haven't been downloaded.
