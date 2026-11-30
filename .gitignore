@@ -1,0 +1,16 @@
+# Python and macOS clutter
+__pycache__/
+*.pyc
+.DS_Store
+
+# Recordings, models and builds never belong in the repo
+*.wav
+*.gguf
+*.bin
+models/
+apple-cleanup
+*.zip
+*.part
+
+# Local settings
+.env

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keeps llama.cpp's server running with the cleanup model loaded, listening
+     on 127.0.0.1 only. It loads the model from the cache filled during
+     install and runs with offline mode on, so it never touches the network.
+     __HOME__ is replaced with your home folder at install. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.dictation.llama-server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/llama-server</string>
+    <string>-hf</string>
+    <string>bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M</string>
+    <string>--offline</string>
+    <string>--host</string>
+    <string>127.0.0.1</string>
+    <string>--port</string>
+    <string>8179</string>
+    <string>--ctx-size</string>
+    <string>4096</string>
+    <string>--parallel</string>
+    <string>1</string>
+    <string>--no-webui</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LLAMA_CACHE</key>
+    <string>__HOME__/.dictation/models/llama</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/dictation-llama-server.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/dictation-llama-server.log</string>
+</dict>
+</plist>

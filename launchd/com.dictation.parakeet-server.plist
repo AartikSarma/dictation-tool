@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Alternative to the whisper-server agent: runs parakeet_server.py on the
+     same port. Load one of the two, not both. HF_HUB_OFFLINE stops the model
+     library from going online once the model is downloaded. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.dictation.parakeet-server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.dictation/venv/bin/python</string>
+    <string>__HOME__/.dictation/parakeet_server.py</string>
+    <string>--port</string>
+    <string>8178</string>
+    <string>--model</string>
+    <string>mlx-community/parakeet-tdt-0.6b-v2</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>HF_HUB_OFFLINE</key>
+    <string>1</string>
+    <key>HF_HUB_DISABLE_TELEMETRY</key>
+    <string>1</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/dictation-parakeet-server.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/dictation-parakeet-server.log</string>
+</dict>
+</plist>

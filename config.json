@@ -1,0 +1,25 @@
+{
+  "hotkey": { "modifier": "rightalt" },
+  "min_seconds": 0.3,
+  "max_seconds": 300,
+  "sounds": true,
+  "restore_clipboard_after_seconds": 0.5,
+
+  "rec_path": "/opt/homebrew/bin/rec",
+  "script_path": "~/.dictation/dictate.sh",
+
+  "transcribe_url": "http://127.0.0.1:8178/inference",
+  "language": "en",
+  "vocabulary": "ARDS, sepsis, PEEP, FiO2, transcriptomic, Hammerspoon",
+
+  "cleanup": "llama",
+  "llama_url": "http://127.0.0.1:8179/v1/chat/completions",
+  "claude_model": "claude-haiku-5-5",
+  "effort": "low",
+  "api_timeout_seconds": 5,
+  "keychain_service": "anthropic-dictation",
+  "prompt_path": "~/.config/dictation/prompt.md",
+
+  "apple_helper_path": "~/.dictation/apple-cleanup",
+  "apple_guardrails": "permissive"
+}
