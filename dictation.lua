@@ -194,11 +194,12 @@ local function utf16ToByte(s, units)
   return #s
 end
 
--- Reads up to CONTEXT_CHARS characters before the cursor in the focused text
+-- Reads up to maxChars characters before the cursor in the focused text
 -- field through macOS Accessibility. It never uses the clipboard or sends
--- keystrokes, skips password fields, and returns nil whenever the app doesn't
--- expose its text this way (many browsers and Electron apps don't).
-function M.readCursorContext()
+-- keystrokes and skips password fields. Returns the text ("" when the cursor
+-- is at the start of the field) and whether it was cut short, or nil when
+-- the app doesn't expose its text this way (many browsers and Electron apps).
+local function readBeforeCursor(maxChars)
   local ax = hs.axuielement
   if not ax then return nil end
   local ok, text, cut = pcall(function()
@@ -209,10 +210,11 @@ function M.readCursorContext()
     if el:attributeValue("AXRole") == "AXSecureTextField"
       or el:attributeValue("AXSubrole") == "AXSecureTextField" then return nil end
     local range = el:attributeValue("AXSelectedTextRange")
-    if type(range) ~= "table" or type(range.location) ~= "number" or range.location <= 0 then
+    if type(range) ~= "table" or type(range.location) ~= "number" or range.location < 0 then
       return nil
     end
-    local start = math.max(0, range.location - CONTEXT_CHARS)
+    if range.location == 0 then return "", false end
+    local start = math.max(0, range.location - maxChars)
     local before = el:parameterizedAttributeValue("AXStringForRange",
       { location = start, length = range.location - start })
     if type(before) ~= "string" then
@@ -225,22 +227,78 @@ function M.readCursorContext()
   if not ok or type(text) ~= "string" then return nil end
   local n = utf8.len(text)
   if not n then return nil end
-  if n > CONTEXT_CHARS then text, cut = text:sub(utf8.offset(text, -CONTEXT_CHARS)), true end
-  if cut then text = text:gsub("^%S*%s+", "", 1) end -- start at a whole word
+  if n > maxChars then text, cut = text:sub(utf8.offset(text, -maxChars)), true end
+  return text, cut
+end
+
+-- The context for the cleanup model: whole words, and some non-space text.
+local function contextFrom(text, cut)
+  if not text then return nil end
+  if cut then text = text:gsub("^%S*%s+", "", 1) end
   if not text:find("%S") then return nil end
   return text
+end
+
+function M.readCursorContext() return contextFrom(readBeforeCursor(CONTEXT_CHARS)) end
+
+-- Does text pasted after `before` need a space first? Not at the start of a
+-- field or line, after a space, or after an opening bracket or quote.
+local OPENERS = { ["("] = true, ["["] = true, ["{"] = true, ["/"] = true, ["—"] = true,
+  ["“"] = true, ["‘"] = true, ["«"] = true, ["¿"] = true, ["¡"] = true }
+function M.needsSpaceAfter(before)
+  local last = before:match("[%z\1-\127\194-\244][\128-\191]*$")
+  if not last or last:find("^%s$") or last == "\194\160" or OPENERS[last] then return false end
+  if last == '"' or last == "'" or last == "-" then
+    -- Straight quotes and dashes open when they follow a space ("say "|),
+    -- and close or join otherwise (said "yes"|, well-|).
+    local prev = before:sub(1, -2):match("[%z\1-\127\194-\244][\128-\191]*$")
+    if last == "-" then return prev ~= nil and prev:find("^%s$") ~= nil end
+    return prev ~= nil and not prev:find("^[%s%(%[{]$")
+  end
+  return true
+end
+
+-- When Accessibility can't read the field, the last paste stands in: the
+-- same app and window within SPACE_MEMORY_SECONDS, with no space typed since,
+-- most likely means you're carrying on where the last dictation ended.
+-- Typing updates it (see the keyDown tap); moving the cursor with keys
+-- forgets it.
+local SPACE_MEMORY_SECONDS = 600
+local lastPaste -- { app, win, at, endsInSpace }
+local target = {} -- the app and window focused when recording started
+
+local function focusedTarget()
+  local ok, app, win = pcall(function()
+    local a = hs.application.frontmostApplication()
+    local w = hs.window.focusedWindow()
+    return a and a:bundleID(), w and w:id()
+  end)
+  if ok then return { app = app, win = win } end
+  return {}
+end
+
+local function rememberedSpace()
+  local l = lastPaste
+  return l ~= nil and l.app ~= nil and l.app == target.app and l.win == target.win
+    and hs.timer.secondsSinceEpoch() - l.at <= SPACE_MEMORY_SECONDS and not l.endsInSpace
 end
 
 local function usesContext()
   return cfg.cursor_context ~= false and cfg.cleanup ~= "anthropic" and cfg.cleanup ~= true
 end
 
--- Saves the text before the cursor for dictate.sh, next to the clip. The
--- file holds only what was already on screen and is deleted with the clip.
+-- Works out the spacing, and saves the text before the cursor for dictate.sh
+-- next to the clip. The spacing needs only the last character, which is read
+-- even with the context feature off or with Claude, and never leaves this
+-- function; the file holds only what was already on screen and is deleted
+-- with the clip.
 local function captureContext()
-  contextPath, spaceBefore = nil, false
+  contextPath = nil
+  target = focusedTarget()
+  local text, cut = readBeforeCursor(usesContext() and CONTEXT_CHARS or 2)
+  if text then spaceBefore = M.needsSpaceAfter(text) else spaceBefore = rememberedSpace() end
   if not usesContext() then return end
-  local text = M.readCursorContext()
+  text = contextFrom(text, cut)
   if not text then return end
   local path = wavPath:gsub("%.wav$", "-context.txt")
   local f = io.open(path, "w")
@@ -248,14 +306,32 @@ local function captureContext()
   f:write(text)
   f:close()
   contextPath = path
-  -- "the patient|" needs a space before the pasted words; "the patient |" doesn't.
-  spaceBefore = text:find("[%w%.,;:!?%)%]}\"']$") ~= nil
+end
+
+-- Keeps the last-paste memory honest as you type: a space, Return or Tab
+-- means no space is needed; another character means one is; Delete, arrows
+-- and shortcuts move or change things in ways it can't follow, so it forgets.
+local KEEP_SPACE = { [49] = true, [36] = true, [76] = true, [48] = true } -- space, return, enter, tab
+local FORGET = { [51] = true, [117] = true, [53] = true, [123] = true, [124] = true, [125] = true,
+  [126] = true, [115] = true, [119] = true, [116] = true, [121] = true }
+local function trackTyping(e)
+  if not lastPaste or not e then return end
+  local code, flags = e:getKeyCode(), e:getFlags() or {}
+  -- Our own ⌘V arrives here just after the paste; it changes nothing.
+  if code == 9 and flags.cmd and hs.timer.secondsSinceEpoch() - lastPaste.at < 2 then return end
+  if KEEP_SPACE[code] and not flags.cmd then lastPaste.endsInSpace = true
+  elseif FORGET[code] or flags.cmd or flags.ctrl then lastPaste = nil
+  else lastPaste.endsInSpace = false end
 end
 
 -- Paste text at the cursor, then put the old clipboard back. The transient
 -- marker asks clipboard managers not to keep the dictated text.
 local function paste(text)
-  if spaceBefore and text:find("^[^%s%.,;:!?%)]") then text = " " .. text end
+  if spaceBefore and text:find("^[^%s%.,;:!?%)%]}]") then text = " " .. text end
+  if target.app then
+    lastPaste = { app = target.app, win = target.win, at = hs.timer.secondsSinceEpoch(),
+                  endsInSpace = text:find("%s$") ~= nil }
+  end
   local saved = hs.pasteboard.readAllData()
   hs.pasteboard.writeAllData({
     ["public.utf8-plain-text"] = text,
@@ -487,8 +563,8 @@ local function bindModifier(name)
   end)
   -- Any other key while the modifier is held means it's part of a shortcut
   -- (or a typed character), not dictation: drop the recording.
-  taps.keys = hs.eventtap.new({ types.keyDown }, function()
-    if state == "recording" then M.stopRecording(true) end
+  taps.keys = hs.eventtap.new({ types.keyDown }, function(e)
+    if state == "recording" then M.stopRecording(true) else trackTyping(e) end
     return false
   end)
   for _, t in pairs(taps) do t:start() end

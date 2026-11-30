@@ -466,7 +466,7 @@ hs.fs.temporaryDirectory = function() return tmpDir .. "/" end
 local ctxPath = tmpDir .. "/dictation-123456-context.txt"
 local field = { AXRole = "AXTextArea", AXSelectedTextRange = { location = 12, length = 0 },
                 AXValue = "Hello world, and the rest" }
-local axCalls, stringForRange = 0, true
+local axCalls, stringForRange, longestRead = 0, true, 0
 hs.axuielement = { systemWideElement = function()
   return {
     setTimeout = function() end,
@@ -476,7 +476,9 @@ hs.axuielement = { systemWideElement = function()
       return {
         attributeValue = function(_, k) return field[k] end,
         parameterizedAttributeValue = function(_, k, r)
-          if k ~= "AXStringForRange" or not stringForRange then return nil end
+          if k ~= "AXStringForRange" then return nil end
+          longestRead = math.max(longestRead, r.length)
+          if not stringForRange then return nil end
           return field.AXValue:sub(r.location + 1, r.location + r.length) -- ASCII only
         end,
       }
@@ -521,6 +523,7 @@ check("context: at most 1,000 characters, starting at a whole word",
 field.AXSelectedTextRange = { location = 0, length = 0 }
 t = dictateWith("Start.")
 check("context: nothing before the cursor means no file", t.args[3] == nil)
+check("spacing: none at the start of a field", pasted[#pasted]["public.utf8-plain-text"] == "Start.")
 
 field.AXSelectedTextRange = { location = 12, length = 0 }; field.AXValue = "Hello world, and the rest"
 field.AXSubrole = "AXSecureTextField"
@@ -528,12 +531,15 @@ t = dictateWith("x")
 check("context: password fields are never read", t.args[3] == nil)
 field.AXSubrole = nil
 
-configJSON.cleanup = "anthropic"; d.start(); axCalls = 0
-t = dictateWith("x")
-check("context: never read when Claude does the cleanup", t.args[3] == nil and axCalls == 0)
-configJSON.cleanup = "llama"; configJSON.cursor_context = false; d.start()
-t = dictateWith("x")
-check("context: off in config means not read", t.args[3] == nil and axCalls == 0)
+configJSON.cleanup = "anthropic"; d.start(); longestRead = 0
+t = dictateWith("and more.")
+check("context: never passed on when Claude does the cleanup", t.args[3] == nil)
+check("context: with Claude, only the last characters are read, for spacing",
+  longestRead <= 2 and pasted[#pasted]["public.utf8-plain-text"] == " and more.")
+configJSON.cleanup = "llama"; configJSON.cursor_context = false; d.start(); longestRead = 0
+t = dictateWith("and more.")
+check("context: off in config means none passed on, but spacing still works",
+  t.args[3] == nil and longestRead <= 2 and pasted[#pasted]["public.utf8-plain-text"] == " and more.")
 configJSON.cursor_context = nil; d.start()
 
 local realAX = hs.axuielement
@@ -541,6 +547,54 @@ hs.axuielement = { systemWideElement = function() error("AX unavailable") end }
 t = dictateWith("x")
 check("context: an Accessibility error just skips it", t.args[3] == nil and d._state() == "idle")
 hs.axuielement = realAX
+
+-- 13. Spacing rules, and the last-paste memory for apps Accessibility can't read.
+local sp = d.needsSpaceAfter
+check("spacing: after a word or full stop", sp("the patient") and sp("ARDS."))
+check("spacing: not after a space, newline or nothing", not sp("the ") and not sp("line\n") and not sp(""))
+check("spacing: not after an opening bracket or quote", not sp("(") and not sp("say “") and not sp('say "'))
+check("spacing: after a closing quote", sp('said "yes"') and sp("said “yes”"))
+check("spacing: after accented letters", sp("café"))
+check("spacing: not after a hyphen joined to a word, but after a lone dash", not sp("well-") and sp("this -"))
+
+hs.axuielement = { systemWideElement = function() error("AX unavailable") end } -- e.g. Slack
+local focus = { app = "com.tinyspeck.slackmacgap", win = 7 }
+hs.application = { frontmostApplication = function() return { bundleID = function() return focus.app end } end }
+hs.window = { focusedWindow = function() return { id = function() return focus.win end } end }
+local function keyEvent(code, flags)
+  return { getKeyCode = function() return code end, getFlags = function() return flags or {} end }
+end
+local function lastPasteText() return pasted[#pasted]["public.utf8-plain-text"] end
+d.start()
+dictateWith("First part")
+check("memory: first dictation gets no space", lastPasteText() == "First part")
+dictateWith("second part.")
+check("memory: same app and window soon after gets a space", lastPasteText() == " second part.")
+taps.keyDown.fn(keyEvent(9, { cmd = true })) -- our own ⌘V arriving late
+dictateWith("third.")
+check("memory: our own ⌘V doesn't count as typing", lastPasteText() == " third.")
+taps.keyDown.fn(keyEvent(49)) -- you typed a space
+dictateWith("fourth.")
+check("memory: no space after you typed one", lastPasteText() == "fourth.")
+taps.keyDown.fn(keyEvent(0)) -- you typed "a"
+dictateWith("fifth.")
+check("memory: a space after you typed a letter", lastPasteText() == " fifth.")
+taps.keyDown.fn(keyEvent(36)) -- Return (sent the message, or a new line)
+dictateWith("sixth.")
+check("memory: no space after Return", lastPasteText() == "sixth.")
+taps.keyDown.fn(keyEvent(123)) -- left arrow: the cursor moved
+dictateWith("seventh.")
+check("memory: forgotten once the cursor moves", lastPasteText() == "seventh.")
+focus.win = 8
+dictateWith("eighth.")
+check("memory: another window gets no space", lastPasteText() == "eighth.")
+now = now + 601
+dictateWith("ninth.")
+check("memory: forgotten after 10 minutes", lastPasteText() == "ninth.")
+dictateWith("Line\n")
+dictateWith("tenth.")
+check("memory: no space after a paste that ended in a newline", lastPasteText() == "tenth.")
+hs.axuielement, hs.application, hs.window = realAX, nil, nil
 
 menu = menus[#menus]
 check("menu: text before cursor ticked by default", item(menu.menu(), "Use text before cursor").checked)
