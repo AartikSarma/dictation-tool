@@ -2,6 +2,30 @@
 
 An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. Two alternatives for the cleanup step are one config line away: Apple's on-device model (also fully local) and Claude Haiku (sends the transcript to the Anthropic API). Neither alternative has been tested on a real Mac yet; the default whisper.cpp and Gemma setup has.
 
+## Quick install
+
+**Requirements:** an Apple silicon Mac (M1 or later) and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). Intel Macs aren't supported: the Homebrew paths, Metal acceleration and the 2 to 3 second target all assume Apple silicon, and the installer stops on an Intel Mac.
+
+Clone the repository into your home folder, then run the installer:
+
+```bash
+git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-tool
+cd ~/dictation-tool
+./install.sh
+```
+
+The installer does steps 1 to 7 below: it installs the missing Homebrew packages, copies the files, downloads the Whisper model and the cleanup model once each (about 7 GB in all, so the first run takes a while), starts both background servers, hooks the tool into Hammerspoon, and checks that both servers answer. It keeps your `config.json`, `prompt.md` and `vocabulary.txt` if you already have them, and it's safe to run again, for example after `git pull`.
+
+When it finishes, it lists what's left to do by hand: open Hammerspoon, turn it on under Accessibility, and reload its config.
+
+For the smaller Gemma 4 E2B model on an 8 GB Mac, run it like this instead:
+
+```bash
+LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M ./install.sh
+```
+
+To take it all out again, run `./uninstall.sh`. It stops the servers and deletes the installed files but keeps the downloaded models and your config; `./uninstall.sh --remove-models` also deletes the models, and `./uninstall.sh --purge` deletes everything. Homebrew packages stay installed.
+
 ## How it works
 
 ```
@@ -32,33 +56,7 @@ release           ─► dictate.sh
 | `install.sh`, `uninstall.sh` | Set everything up in one go, or take it out again |
 | `tests/` | Tests that run on any Unix box with mocks (see below) |
 
-## Install
-
-**Requirements:** an Apple silicon Mac (M1 or later) and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). Intel Macs aren't supported: the Homebrew paths, Metal acceleration and the 2 to 3 second target all assume Apple silicon, and the installer stops on an Intel Mac.
-
-### Quick install
-
-Clone the repository into your home folder, then run the installer:
-
-```bash
-git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-tool
-cd ~/dictation-tool
-./install.sh
-```
-
-The installer does steps 1 to 7 below: it installs the missing Homebrew packages, copies the files, downloads the Whisper model and the cleanup model once each (about 7 GB in all, so the first run takes a while), starts both background servers, hooks the tool into Hammerspoon, and checks that both servers answer. It keeps your `config.json`, `prompt.md` and `vocabulary.txt` if you already have them, and it's safe to run again, for example after `git pull`.
-
-When it finishes, it lists what's left to do by hand: open Hammerspoon, turn it on under Accessibility, and reload its config.
-
-For the smaller Gemma 4 E2B model on an 8 GB Mac, run it like this instead:
-
-```bash
-LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M ./install.sh
-```
-
-To take it all out again, run `./uninstall.sh`. It stops the servers and deletes the installed files but keeps the downloaded models and your config; `./uninstall.sh --remove-models` also deletes the models, and `./uninstall.sh --purge` deletes everything. Homebrew packages stay installed.
-
-### Manual install
+## Manual install
 
 These are the same steps the installer runs, if you'd rather do them one at a time or something goes wrong.
 
