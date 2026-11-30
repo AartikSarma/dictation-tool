@@ -53,7 +53,7 @@ say "Copying files"
 mkdir -p "$HOME/.dictation" "$llama_cache" "$HOME/.config/dictation" "$HOME/.hammerspoon" "$agents" "$HOME/Library/Logs"
 cp "$src/dictate.sh" "$src/parakeet_server.py" "$HOME/.dictation/"
 chmod +x "$HOME/.dictation/dictate.sh"
-cp "$src/dictation.lua" "$src/dictation_overlay.lua" "$HOME/.hammerspoon/"
+cp "$src/dictation.lua" "$src/dictation_ui.lua" "$HOME/.hammerspoon/"
 for f in config.json prompt.md; do
   dest="$HOME/.config/dictation/$f"
   if [ -e "$dest" ]; then
@@ -194,7 +194,7 @@ cat <<'EOF'
 ==> What's left to do by hand
     1. Open Hammerspoon.
     2. System Settings > Privacy & Security > Accessibility: turn on Hammerspoon.
-    3. Hammerspoon menu > Reload Config. A small dot appears in the menu bar.
+    3. Hammerspoon menu > Reload Config. A small microphone appears in the menu bar.
     4. Hold Right Option, say a sentence, let go. Allow the microphone prompt.
     For Apple's on-device model or Claude Haiku instead, see the README.
 EOF

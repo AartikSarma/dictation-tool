@@ -3,7 +3,7 @@
 package.path = "./?.lua;" .. package.path
 
 local now = 100
-local tasks, taps, timers, pasted, keystrokes, alerts = {}, {}, {}, {}, {}, {}
+local tasks, taps, timers, pasted, keystrokes, alerts, menus = {}, {}, {}, {}, {}, {}, {}
 local clipboard = { ["public.utf8-plain-text"] = "old clipboard" }
 local configJSON = { hotkey = { modifier = "rightalt" }, sounds = false }
 
@@ -39,6 +39,7 @@ local function newCanvas(frame)
     show = function(self) self.shown = true end,
     delete = function(self) self.deleted = true end,
     elementAttribute = function(self, i, k, v) self.el[i][k] = v end,
+    imageFromCanvas = function(self) return { drawn = self.el } end,
   }
   setmetatable(c, { __index = methods, __newindex = function(t, i, v) t.el[i] = v end })
   table.insert(canvases, c)
@@ -56,7 +57,13 @@ hs = {
   },
   fs = { temporaryDirectory = function() return "/private/tmp/user/" end },
   menubar = { new = function()
-    return { setTitle = function(self, t) self.title = t end, setMenu = function() end, delete = function() end }
+    local m = {
+      setTitle = function(self, t) self.title = t end,
+      setIcon = function(self, img, template) self.icon, self.template = img, template end,
+      setTooltip = function() end, setMenu = function() end, delete = function() end,
+    }
+    table.insert(menus, m)
+    return m
   end },
   sound = { getByName = function() return nil end },
   alert = { show = function(msg) table.insert(alerts, msg) end },
@@ -167,8 +174,21 @@ taps.flagsChanged.enabled = false
 for _, t in ipairs(timers) do if not t.stopped then pcall(t.fn) end end
 check("watchdog re-enables taps", taps.flagsChanged.enabled)
 
--- 8. The overlay.
-local ov = require("dictation_overlay")
+-- 8. The menu bar microphone.
+local menu = menus[#menus]
+local function capsule() return menu.icon.drawn[1] end
+check("idle: outline microphone that follows light/dark mode",
+  menu.template == true and capsule().action == "stroke" and menu.title == nil)
+pressRightOption()
+check("recording: solid red microphone", menu.template == false and capsule().action == "fill" and
+  capsule().fillColor.red == 1 and capsule().fillColor.green < 0.5)
+now = now + 1; releaseRightOption(); tasks[#tasks].callback(0, "", "")
+check("working: amber microphone", capsule().fillColor.green == 0.75)
+tasks[#tasks].callback(0, "", "")
+check("back to the outline", menu.template == true)
+
+-- 9. The overlay.
+local ov = require("dictation_ui")
 local function label(c) return c.el[#c.el].text end
 local meter = "\rIn:0.00%% 00:00:01.02 [00:00:00.00] Out:16.4k [%s] Clip:0    "
 check("meter: speech", ov.parseLevel(meter:format(" -====|====- ")) == 0.75)

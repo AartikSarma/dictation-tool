@@ -1,5 +1,6 @@
--- dictation_overlay.lua: a small floating pill that shows what dictation is
--- doing. While you hold the key it shows a red dot, a live audio level and
+-- dictation_ui.lua: what you see of dictation. The menu bar shows a small
+-- microphone: an outline when idle, red while recording, amber while it
+-- works. A floating pill shows what dictation is doing. While you hold the key it shows a red dot, a live audio level and
 -- a timer. Then it says "Working" while it transcribes and cleans up, and
 -- flashes "Done", "Raw text", "No speech" or "Failed" before it fades out.
 --
@@ -137,6 +138,30 @@ end
 function M.hide()
   stopTimers()
   if canvas then canvas:delete(0.2); canvas = nil end
+end
+
+-- Menu bar icons, drawn once: a microphone 18 points high. The idle one is
+-- a template, so macOS colours it to match a light or dark menu bar.
+local function drawMic(color)
+  local ink = color or { white = 0 }
+  local c = hs.canvas.new({ x = 0, y = 0, w = 18, h = 18 })
+  c[1] = { type = "rectangle", action = color and "fill" or "stroke", strokeWidth = 1.5,
+           fillColor = ink, strokeColor = ink, roundedRectRadii = { xRadius = 3, yRadius = 3 },
+           frame = { x = 6, y = 1.5, w = 6, h = 10 } }
+  c[2] = { type = "rectangle", action = "fill", fillColor = ink, frame = { x = 8.25, y = 12, w = 1.5, h = 3 } }
+  c[3] = { type = "rectangle", action = "fill", fillColor = ink, frame = { x = 5.5, y = 15, w = 7, h = 1.5 } }
+  local img = c:imageFromCanvas()
+  c:delete()
+  return img
+end
+
+local icons
+-- Returns the icon for a dictation state and whether it's a template.
+function M.menuIcon(state)
+  icons = icons or { idle = drawMic(nil), recording = drawMic(COLORS.recording),
+                     working = drawMic(COLORS.working) }
+  if state == "idle" or state == "recording" then return icons[state], state == "idle" end
+  return icons.working, false
 end
 
 M._canvas = function() return canvas end -- for tests

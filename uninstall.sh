@@ -32,7 +32,7 @@ done
 
 echo "==> Removing installed files"
 rm -f "$HOME/.dictation/dictate.sh" "$HOME/.dictation/parakeet_server.py" "$HOME/.dictation/apple-cleanup"
-rm -f "$HOME/.hammerspoon/dictation.lua" "$HOME/.hammerspoon/dictation_overlay.lua"
+rm -f "$HOME/.hammerspoon/dictation.lua" "$HOME/.hammerspoon/dictation_ui.lua"
 
 init="$HOME/.hammerspoon/init.lua"
 if [ -f "$init" ] && grep -qxF "$require_line" "$init"; then

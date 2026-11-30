@@ -4,8 +4,8 @@
 -- This module only handles the key, the microphone and the paste. sox's
 -- `rec` records the clip; dictate.sh transcribes it locally and cleans it up
 -- with a local model (or Apple's model, or Claude). Settings live in
--- ~/.config/dictation/config.json. The floating pill that shows the
--- level and timer is in dictation_overlay.lua.
+-- ~/.config/dictation/config.json. The menu bar microphone and the
+-- floating pill that shows the level and timer are in dictation_ui.lua.
 --
 -- In ~/.hammerspoon/init.lua:   dictation = require("dictation").start()
 
@@ -35,10 +35,10 @@ local MODIFIERS = {
   fn         = { keycode = 63, flag = "fn" },
 }
 
--- The overlay is optional: without the file, or with "overlay": false,
--- these do nothing.
+-- The pill and the drawn icons are optional: without dictation_ui.lua the
+-- menu bar falls back to text, and with "overlay": false there's no pill.
 local NO_OVERLAY = setmetatable({}, { __index = function() return function() end end })
-local hasOverlay, overlayModule = pcall(require, "dictation_overlay")
+local hasUI, ui = pcall(require, "dictation_ui")
 local overlay = NO_OVERLAY
 
 local cfg
@@ -55,10 +55,17 @@ local function loadConfig()
   return c
 end
 
-local ICONS = { idle = "◦", recording = "●", stopping = "…", processing = "…" }
+local TEXT_ICONS = { idle = "◦", recording = "●", stopping = "…", processing = "…" }
 local function setState(s)
   state = s
-  if menu then menu:setTitle(ICONS[s]) end
+  if not menu then return end
+  local ok, icon, template = false, nil, nil
+  if hasUI then ok, icon, template = pcall(ui.menuIcon, s) end
+  if ok and icon then
+    menu:setIcon(icon, template)
+  else
+    menu:setTitle(TEXT_ICONS[s])
+  end
 end
 
 local function sound(name)
@@ -207,9 +214,10 @@ end
 function M.start()
   M.stop()
   cfg = loadConfig()
-  overlay = (cfg.overlay and hasOverlay) and overlayModule or NO_OVERLAY
+  overlay = (cfg.overlay and hasUI) and ui or NO_OVERLAY
   overlay.configure(cfg.overlay_position)
   menu = hs.menubar.new()
+  menu:setTooltip("Dictation")
   menu:setMenu({
     { title = "Reload dictation config", fn = M.start },
     { title = "Open config", fn = function() hs.execute("open -t '" .. CONFIG_PATH .. "'") end },
