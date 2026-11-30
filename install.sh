@@ -26,6 +26,9 @@ note() { printf '    %s\n' "$*"; }
 die() { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Darwin ] || die "this installs on macOS only."
+# Apple silicon only. A Terminal running under Rosetta reports x86_64, so ask sysctl too.
+[ "$(uname -m)" = arm64 ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] ||
+  die "this needs an Apple silicon Mac (M1 or later). Intel Macs aren't supported."
 command -v brew >/dev/null ||
   die "Homebrew isn't installed. Install it from https://brew.sh, open a new Terminal window, and run ./install.sh again."
 

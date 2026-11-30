@@ -34,7 +34,7 @@ release           ─► dictate.sh
 
 ## Install
 
-Assumes Apple silicon and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it).
+**Requirements:** an Apple silicon Mac (M1 or later) and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). Intel Macs aren't supported: the Homebrew paths, Metal acceleration and the 2 to 3 second target all assume Apple silicon, and the installer stops on an Intel Mac.
 
 ### Quick install
 
@@ -241,7 +241,7 @@ Whisper large-v3-turbo uses about 1.6 GB of memory under every option. This tabl
 | Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
 | Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
 | Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
-| Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs an M1 or later Mac (8 GB or more) with macOS 26 and Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
+| Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
 | Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a real Mac. |
 | `"none"` (raw transcript) | none | none | Stays on the Mac | No cleanup at all |
 
@@ -262,7 +262,7 @@ Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through 
 
 **Requirements**
 
-- An M1 or later Mac (which means 8 GB of memory or more) on macOS 26 or later.
+- macOS 26 or later.
 - Apple Intelligence turned on (System Settings › Apple Intelligence & Siri), with its models finished downloading. They take several GB of disk.
 - Xcode 26 or the Command Line Tools for macOS 26 (`xcode-select --install`), to build the helper.
 

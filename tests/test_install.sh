@@ -81,7 +81,7 @@ fi
 touch "\$STUB_DIR/dl_ready"
 exec "$real_sleep" 30
 EOF
-printf '#!/bin/bash\necho Darwin\n' > "$stubs/uname"
+printf '#!/bin/bash\n[ "$1" = -m ] && echo "${FAKE_ARCH:-arm64}" || echo Darwin\n' > "$stubs/uname"
 printf '#!/bin/bash\nexit 0\n' > "$stubs/sleep"
 printf '#!/bin/bash\nexit 0\n' > "$stubs/true"
 chmod +x "$stubs"/*
@@ -107,6 +107,15 @@ check "no Homebrew: stops with an error" test "$code" != 0
 check "no Homebrew: says where to get it" grep -q "brew.sh" <<<"$out"
 check "no Homebrew: copies nothing" test ! -e "$H/.dictation/dictate.sh"
 mv "$stubs/brew.off" "$stubs/brew"
+
+# --- Intel Mac: stops before touching anything ------------------------------------
+reset_calls
+run_install FAKE_ARCH=x86_64
+check "Intel Mac fails" test "$code" != 0
+check "Intel Mac says why" grep -q "Apple silicon" <<<"$out"
+check "Intel Mac installs nothing" sh -c '! grep -q "brew install" "$1"' _ "$stubs/calls.log"
+check "Intel Mac writes nothing" test ! -e "$work/home/.dictation"
+reset_calls
 
 # --- First install --------------------------------------------------------------
 reset_calls
