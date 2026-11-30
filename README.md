@@ -241,7 +241,7 @@ Whisper large-v3-turbo uses about 1.6 GB of memory under every option. This tabl
 | Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
 | Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
 | Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
-| Apple on-device | none for this tool | none | Stays on the Mac | macOS manages a model it already keeps for Apple Intelligence. Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
+| Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs an M1 or later Mac (8 GB or more) with macOS 26 and Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
 | Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a real Mac. |
 | `"none"` (raw transcript) | none | none | Stays on the Mac | No cleanup at all |
 
@@ -258,12 +258,12 @@ launchctl disable gui/$(id -u)/com.dictation.llama-server
 
 Not yet tested on a real Mac.
 
-Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through the Foundation Models framework. Like llama.cpp, nothing leaves the Mac. Unlike it, there's no model to download or server to keep running, and no 6 GB of memory held by llama-server; you can stop that agent if you settle on this.
+Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through the Foundation Models framework. Like llama.cpp, nothing leaves the Mac. Unlike it, there's no model for this tool to download and no server to keep running. The model does use memory while it runs, but macOS loads it on demand and can page it out, so nothing holds about 6 GB the way llama-server does. You can stop that agent if you settle on this.
 
 **Requirements**
 
-- macOS 26 or later on Apple silicon.
-- Apple Intelligence turned on (System Settings › Apple Intelligence & Siri), with its model finished downloading.
+- An M1 or later Mac (which means 8 GB of memory or more) on macOS 26 or later.
+- Apple Intelligence turned on (System Settings › Apple Intelligence & Siri), with its models finished downloading. They take several GB of disk.
 - Xcode 26 or the Command Line Tools for macOS 26 (`xcode-select --install`), to build the helper.
 
 **Build the helper and try it**
