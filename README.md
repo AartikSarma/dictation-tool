@@ -247,7 +247,7 @@ The microphone menu covers the common settings. Pause and launch at login are ke
 
 The default prompt fixes punctuation, joins sentences that a pause split with a stray period, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `prompt.md` to change any of that; every backend gets it as its instructions.
 
-**Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, `dictate.sh` strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript. For every backend, output more than twice as long as the transcript also falls back. The console line says which check fired. The thresholds are starting guesses; adjust them in `check_local_output` once you see real output.
+**Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, `dictate.sh` strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript. 
 
 **Speed.** On Apple silicon, a 4B model at 4 bits should write roughly 40 to 100 words a second depending on the chip, so a typical paragraph adds about a second. The system prompt is cached between calls. Long dictations take longer: a minute or more of speech may pass 5 seconds and paste the raw transcript, so raise `api_timeout_seconds` if you dictate long passages. If the total is over 3 s, the timing line shows whether transcription or cleanup is slow. For transcription, try the smaller `ggml-large-v3-turbo-q5_0.bin` model or Parakeet.
 
@@ -260,15 +260,13 @@ Each download stays in `~/.dictation/models/llama` until you delete it.
 
 ## Choosing a cleanup backend
 
-Whisper large-v3-turbo uses about 1.6 GB of memory under every option. This table is what each cleanup backend adds on top. All figures are approximate: the Gemma and Qwen downloads are the Q4_K_M file sizes noted when the models were picked (I couldn't reach Hugging Face to recheck them), and the memory figures are my estimate of file size plus a 4,096-token context, not measurements.
-
 | Backend | Extra RAM while idle | Download | Privacy | Notes |
 |---|---|---|---|---|
 | Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
 | Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
 | Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
 | Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
-| Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a real Mac. |
+| Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a Mac. |
 | `"none"` (raw transcript) | none | none | Stays on the Mac | No cleanup at all |
 
 If memory is tight, as on an 8 GB MacBook Air, try Apple's on-device model and turn off llama-server; otherwise keep Gemma 4 E4B. To turn off just llama-server and keep Whisper running:
@@ -282,7 +280,7 @@ launchctl disable gui/$(id -u)/com.dictation.llama-server
 
 ## Alternative: Apple's on-device model
 
-Not yet tested on a real Mac.
+Not yet tested.
 
 Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through the Foundation Models framework. Like llama.cpp, nothing leaves the Mac. Unlike it, there's no model for this tool to download and no server to keep running. The model does use memory while it runs, but macOS loads it on demand and can page it out, so nothing holds about 6 GB the way llama-server does. You can stop that agent if you settle on this.
 
