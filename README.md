@@ -8,6 +8,23 @@ An open-source wrapper for dictation models that can be configured to run entire
   🍺 Homebrew + shell: <a href="#homebrew--shell">Instructions</a>
 </h3>
 
+**Contents**
+
+- [How it works](#how-it-works)
+- [Native app](#native-app)
+- [Homebrew + shell](#homebrew--shell)
+- [How the shell version works](#how-the-shell-version-works)
+- [Manual install](#manual-install)
+- [Using it](#using-it)
+- [Configuration](#configuration)
+- [Choosing a cleanup backend](#choosing-a-cleanup-backend)
+  - [Alternative: Apple's on-device model](#alternative-apples-on-device-model)
+  - [Alternative: Claude Haiku](#alternative-claude-haiku)
+  - [Switching to Parakeet](#switching-to-parakeet)
+- [Privacy](#privacy)
+- [Troubleshooting](#troubleshooting)
+- [License](#license)
+
 ## How it works
 
 | Step | Native app | Homebrew + shell |
