@@ -1,7 +1,6 @@
 name: release
 
-# Push a tag such as v0.1.0 (or publish a release with a new tag on
-# GitHub's website) and this builds Dictation.app (with both
+# Push a tag such as v0.1.0 and this builds Dictation.app (with both
 # servers inside, ad hoc signed), zips it and attaches it to a GitHub
 # release for that tag.
 on:
@@ -35,7 +34,7 @@ jobs:
         run: |
           notes="Dictation.app for Apple silicon Macs, macOS 14 or later. It isn't signed with an Apple Developer ID, so macOS blocks it the first time: see \"Download the app\" in mac-app/README.md for the one-time Open Anyway step."
           zip="build/Dictation-$GITHUB_REF_NAME.zip"
-          # A release made on GitHub's website already exists: add the zip to it.
+          # If the release already exists (made by hand, or a rerun), add the zip to it.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
           else
