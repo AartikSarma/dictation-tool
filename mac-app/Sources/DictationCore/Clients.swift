@@ -8,10 +8,11 @@ public struct StepError: Error, CustomStringConvertible {
     public enum Kind { case unreachable, timedOut, other }
     public let kind: Kind
     public let description: String
-    public init(_ kind: Kind = .other, _ description: String) {
+    public init(_ kind: Kind, _ description: String) {
         self.kind = kind
         self.description = description
     }
+    public init(_ description: String) { self.init(.other, description) }
 }
 
 /// Runs `operation`, giving up after `seconds`.
