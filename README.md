@@ -1,6 +1,6 @@
 # Dictation
 
-An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
+An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
 **Requirements:** an Apple silicon Mac (M1 or later). Each way of installing below lists what else it needs.
 
