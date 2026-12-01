@@ -16,7 +16,6 @@ The two ways to install it run the same steps with different parts:
 | Setup | Download, open, grant two permissions | Run `install.sh`, then set up Hammerspoon |
 | Needs Homebrew | No | Yes |
 | Updates | Download the new release | `git pull`, then rerun `install.sh` |
-| Best for | Using it as is | Changing how it works (the scripts are plain text) |
 
 Both use the same settings, word list and cleanup prompt in `~/.config/dictation`, so you can switch between them.
 
