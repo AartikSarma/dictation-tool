@@ -1,0 +1,25 @@
+name: mac-app
+
+on:
+  push:
+    paths: ["mac-app/**", ".github/workflows/mac-app.yml"]
+  pull_request:
+    paths: ["mac-app/**", ".github/workflows/mac-app.yml"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: mac-app
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build -c release --arch arm64
+      - run: swift test
+      - name: Assemble the app (without the servers)
+        run: SKIP_SERVERS=1 ./scripts/build-app.sh

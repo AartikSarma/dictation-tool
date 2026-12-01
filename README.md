@@ -26,6 +26,10 @@ LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M ./install.sh
 
 To take it all out again, run `./uninstall.sh`. It stops the servers and deletes the installed files but keeps the downloaded models and your config; `./uninstall.sh --remove-models` also deletes the models, and `./uninstall.sh --purge` deletes everything. Homebrew packages stay installed.
 
+## Native app (experimental)
+
+The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app, that does the same job without Hammerspoon, launchd or the install script: it runs the two servers itself, downloads the models on first run and walks you through the permissions. It hasn't been built on a Mac yet. See [mac-app/README.md](mac-app/README.md) to build it, and for what signing and notarizing a downloadable .dmg would take.
+
 ## How it works
 
 ```

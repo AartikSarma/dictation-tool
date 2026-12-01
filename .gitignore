@@ -16,3 +16,7 @@ apple-cleanup
 # outside the repo; this keeps a personal copy from being committed by mistake.
 .env
 vocabulary.txt
+
+# Native app builds
+mac-app/.build/
+mac-app/build/
