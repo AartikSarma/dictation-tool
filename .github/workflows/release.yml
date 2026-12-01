@@ -1,0 +1,37 @@
+name: release
+
+# Push a tag such as v0.1.0 and this builds Dictation.app (with both
+# servers inside, ad hoc signed), zips it and attaches it to a GitHub
+# release for that tag.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mac-app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the app's version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          plutil -replace CFBundleShortVersionString -string "$version" Resources/Info.plist
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER" Resources/Info.plist
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - name: Zip the app
+        # ditto keeps the code signatures and symlinks intact.
+        run: ditto -c -k --keepParent build/Dictation.app "build/Dictation-$GITHUB_REF_NAME.zip"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Dictation.app for Apple silicon Macs, macOS 14 or later. It isn't signed with an Apple Developer ID, so macOS blocks it the first time: see \"Download the app\" in mac-app/README.md for the one-time Open Anyway step."
+          gh release create "$GITHUB_REF_NAME" "build/Dictation-$GITHUB_REF_NAME.zip" \
+            --title "Dictation $GITHUB_REF_NAME" --notes "$notes"

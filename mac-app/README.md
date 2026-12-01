@@ -2,7 +2,22 @@
 
 A self-contained macOS menu bar app that does what the Hammerspoon setup does, with no Hammerspoon, launchd agents or shell scripts. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
 
-**Status: builds, but not yet run on a real Mac.** GitHub's macOS 15 and macOS 26 runners build the app and the two servers and pass the unit tests on every push (`.github/workflows/mac-app.yml`), but nobody has held the key and dictated with it yet. The Hammerspoon version in the repository root is unchanged and still works.
+**Status: early.** It has been built and used on one Mac, and GitHub's macOS 15 and macOS 26 runners build it and pass its unit tests on every push (`.github/workflows/mac-app.yml`). The Hammerspoon version in the repository root still works.
+
+## Download the app
+
+You need an Apple silicon Mac with macOS 14 or later.
+
+1. Download `Dictation-<version>.zip` from the latest release: https://github.com/AartikSarma/dictation-tool/releases/latest
+2. Double-click the zip, then drag Dictation into Applications.
+3. Open Dictation. The app isn't signed with an Apple Developer ID, so macOS says it can't check it for malicious software and won't open it. Click **Done** (or **OK**), open **System Settings › Privacy & Security**, scroll down to the message about Dictation and click **Open Anyway**, then confirm with your password. You do this once per version.
+4. The setup window asks for the microphone and Accessibility, then downloads the two models (about 7 GB) unless `install.sh` already did.
+
+If you'd rather use Terminal for step 3, this removes the download flag so the app opens normally: `xattr -dr com.apple.quarantine /Applications/Dictation.app`
+
+**After an update:** macOS ties the Accessibility permission to the app's signature, and each unsigned version has a new one. If the hotkey stops working after you install a new version, open System Settings › Privacy & Security › Accessibility, select Dictation, remove it with the minus button, then add it again (or run Set up… from the menu bar icon). The microphone permission may need the same.
+
+To publish a new version, push a tag such as `v0.2.0`; `.github/workflows/release.yml` builds the app with both servers inside, zips it and attaches it to a release.
 
 ## What it does
 
@@ -23,8 +38,8 @@ You need an Apple silicon Mac with macOS 14 or later, Xcode or the Xcode command
 
 ```bash
 brew install cmake
-cd ~/dictation-tool && git fetch && git checkout claude/swift-app-nysg7y
-cd mac-app
+git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-swift
+cd ~/dictation-swift/mac-app
 ./scripts/build-app.sh
 ```
 
@@ -73,7 +88,7 @@ Logs are in `~/Library/Logs/Dictation`: `dictation.log` has timings and fallback
 
 ## Making a downloadable .dmg
 
-`./scripts/build-app.sh --dmg` makes `build/Dictation.dmg`. With the ad hoc signature it runs only on the Mac that built it; on any other Mac, Gatekeeper refuses to open it. To hand out a .dmg that opens normally:
+`./scripts/build-app.sh --dmg` makes `build/Dictation.dmg`. With the ad hoc signature, like the releases, other Macs block it until you click Open Anyway, and permissions reset with each version. To hand out a .dmg that opens normally:
 
 1. **Join the Apple Developer Program** (99 USD a year) and create a **Developer ID Application** certificate in Xcode under Settings › Accounts › Manage Certificates.
 2. **Sign with the hardened runtime.** `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build-app.sh --dmg` signs both helpers and the app with `--options runtime` and a secure timestamp, and adds the one entitlement the app needs, `com.apple.security.device.audio-input` (in `Resources/Dictation.entitlements`). Without it, the hardened runtime blocks the microphone.
@@ -84,9 +99,9 @@ None of this has been done. The app isn't sandboxed, so it can't go on the Mac A
 
 ## Not tested yet
 
-The build and the unit tests run on GitHub's Macs, and the pinned whisper.cpp and llama.cpp releases build into servers that start. Nothing has been used by hand yet: the hotkey, recording, pasting, the pill, the windows and the downloads all need a first real try. In particular:
+Tried on one Mac so far: dictating, pasting in a browser and Slack, the settings window and launch at login. Not tried yet:
 
-- The cleanup model's file name: the app asks Hugging Face's API for the `.gguf` in the repo that matches the quantization, because it couldn't be checked from here.
+- Downloading the models from scratch in the setup window. For the cleanup model, the app asks Hugging Face's API which `.gguf` in the repo matches the quantization.
 - Apple's on-device model (`FoundationModels` on macOS 26). It compiles with the macOS 26 SDK but hasn't run.
-- Launch at login with an ad hoc signature, and how macOS keeps the Accessibility permission across rebuilds.
+- How the permissions behave when you install a new version over an old one.
 - Reading the Claude key from a Keychain item that `security add-generic-password` made: macOS may ask once whether Dictation may use it.
