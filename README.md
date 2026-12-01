@@ -32,7 +32,6 @@ An open-source wrapper for dictation models that can be configured to run entire
 | Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
 | Setup | Run `install-app.sh`, then grant two permissions | Run `install.sh`, then set up Hammerspoon |
 | Hotkey | One held key, such as Right Option | One held key, or a chord such as Ctrl+Alt+D |
-| Needs Homebrew | Yes, for CMake | Yes |
 | Updates | `git pull`, then rerun `install-app.sh` | `git pull`, then rerun `install.sh` |
 
 - **whisper.cpp** runs OpenAI's Whisper speech recognition model on your Mac. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
