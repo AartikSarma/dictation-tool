@@ -2,13 +2,17 @@
 
 An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
-**Requirements:** an Apple silicon Mac (M1 or later) and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). 
+**Requirements:** an Apple silicon Mac (M1 or later). Each way of installing below lists what else it needs.
 
-## Native app (experimental)
+## Native app
 
-The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app. Download it from the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest); it's new and not signed by Apple, so see [mac-app/README.md](mac-app/README.md) for the one-time step to open it, how to build it yourself, and what signing and notarizing would take.
+**Requirements:** macOS 14 or later; nothing else for the download. Building the app yourself also needs Xcode's command line tools, Homebrew and CMake.
+
+The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app. Download it from the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest). The file is unsigned and macOS will give a warning. See [mac-app/README.md](mac-app/README.md) for instructions or how to build it yourself on your Mac.
 
 ## Homebrew + shell
+
+**Requirements:** Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). The installer adds everything else, Hammerspoon included.
 
 Clone the repository into your home folder, then run the installer:
 
@@ -188,7 +192,7 @@ That's the whole install. The two sections after "Configuration" cover the optio
 - **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across reloads and restarts. The servers keep running; stop them too if you want the memory back.
 - **Launch at login** starts Hammerspoon, and with it dictation, when you log in. The servers start at login on their own unless you've stopped them.
 - **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
-- **Text before the cursor.** When you start talking, the tool reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit (not yet tried on a real Mac). Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac: it's off whenever the cleanup is Claude Haiku, and **Use text before cursor** in the menu turns it off altogether.
+- **Text before the cursor.** When you start talking, the tool reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit. Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac: it's off whenever the cleanup is Claude Haiku, and **Use text before cursor** in the menu turns it off altogether.
 - **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.

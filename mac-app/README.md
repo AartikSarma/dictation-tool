@@ -1,12 +1,10 @@
-# Dictation.app (native, experimental)
+# Dictation.app
 
 A self-contained macOS menu bar app that does what the Hammerspoon setup does, with no Hammerspoon, launchd agents or shell scripts. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
 
-**Status: early.** It has been built and used on one Mac, and GitHub's macOS 15 and macOS 26 runners build it and pass its unit tests on every push (`.github/workflows/mac-app.yml`). The Hammerspoon version in the repository root still works.
-
 ## Download the app
 
-You need an Apple silicon Mac with macOS 14 or later.
+You need an Apple silicon Mac with macOS 14 or later. Nothing else: the servers are inside the app, and it downloads the models itself.
 
 1. Download `Dictation-<version>.zip` from the latest release: https://github.com/AartikSarma/dictation-tool/releases/latest
 2. Double-click the zip, then drag Dictation into Applications.
@@ -34,7 +32,7 @@ What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in `config.json
 
 ## Build it
 
-You need an Apple silicon Mac with macOS 14 or later, Xcode or the Xcode command line tools (Swift 5.9 or newer), and CMake for the servers.
+You need an Apple silicon Mac with macOS 14 or later, Xcode or the Xcode command line tools (Swift 5.9 or newer), and Homebrew for CMake, which builds the servers. With `SKIP_SERVERS=1` (below) you need Homebrew's `whisper-cpp` and `llama.cpp` instead of CMake.
 
 ```bash
 brew install cmake
@@ -97,11 +95,7 @@ Logs are in `~/Library/Logs/Dictation`: `dictation.log` has timings and fallback
 
 None of this has been done. The app isn't sandboxed, so it can't go on the Mac App Store as is: the App Sandbox doesn't allow a global keyboard event tap or pasting into other apps.
 
-## Not tested yet
+## Not yet tested
 
-Tried on one Mac so far: dictating, pasting in a browser and Slack, the settings window and launch at login. Not tried yet:
-
-- Downloading the models from scratch in the setup window. For the cleanup model, the app asks Hugging Face's API which `.gguf` in the repo matches the quantization.
 - Apple's on-device model (`FoundationModels` on macOS 26). It compiles with the macOS 26 SDK but hasn't run.
-- How the permissions behave when you install a new version over an old one.
-- Reading the Claude key from a Keychain item that `security add-generic-password` made: macOS may ask once whether Dictation may use it.
+- Claude Haiku. Reading the key from a Keychain item that `security add-generic-password` made may make macOS ask once whether Dictation may use it.
