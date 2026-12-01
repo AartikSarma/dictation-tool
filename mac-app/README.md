@@ -37,10 +37,11 @@ To publish a new version, push a tag such as `v0.2.0`; `.github/workflows/releas
 - **Models:** reuses what `install.sh` downloaded to `~/.dictation/models`. Otherwise the setup window downloads them once, with progress: Whisper large-v3-turbo (about 1.6 GB) and Gemma 4 E4B (about 5.4 GB).
 - **Same files:** `~/.config/dictation/config.json`, `prompt.md` and `vocabulary.txt`. Every key the Hammerspoon version reads still works, and the app adds a few of its own (below). Changing a setting from the app rewrites `config.json` with its keys sorted.
 - **Same pipeline as `dictate.sh`:** vocabulary in the Whisper prompt, the text before the cursor as context for local cleanup only, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
+- **Transcription choices:** Whisper (default), or Parakeet under Transcription in the menu. Parakeet runs `parakeet_server.py`, which ships inside the app, under the Python you installed `parakeet-mlx` into (`~/.dictation/venv` by default, as in [Switching to Parakeet](../README.md#switching-to-parakeet)); the setup window shows the commands. Bundling Python and MLX would add gigabytes to an app most people use with Whisper, so the app doesn't. Switching stops one server and starts the other on the same port.
 - **Cleanup choices:** the local model (default), Apple's on-device model on macOS 26, Claude Haiku with the key from the same Keychain item, or off. The text before the cursor is never sent to Claude.
 - **Menu and windows:** server status, stop and start the servers, pause, launch at login, cleanup and hotkey choices, a settings window, and a setup window for the microphone, Accessibility and the models.
 
-What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in `config.json` falls back to Right Option), Intel Macs, or Parakeet.
+What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in `config.json` falls back to Right Option) or Intel Macs.
 
 ## Build it by hand
 
@@ -93,6 +94,9 @@ An ad hoc signature changes with every build, and macOS ties the Accessibility a
 | `whisper_model_url` | Hugging Face, whisper.cpp's repo | Where the setup window downloads it from. |
 | `llama_model` | `bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M` | Repo and quantization, as `llama-server -hf` takes them. |
 | `llama_model_path` | none | A `.gguf` file to use instead. |
+| `transcriber` | `"whisper"` | `"parakeet"` runs Parakeet on the transcription port instead. |
+| `parakeet_python` | `~/.dictation/venv/bin/python` | The Python with `parakeet-mlx` installed. |
+| `parakeet_model` | `mlx-community/parakeet-tdt-0.6b-v2` | The Parakeet model, downloaded once into Hugging Face's cache (`~/.cache/huggingface`). |
 
 Logs are in `~/Library/Logs/Dictation`: `dictation.log` has timings and fallback reasons (never your words), and each server has its own log.
 
@@ -110,4 +114,5 @@ None of this has been done. The app isn't sandboxed, so it can't go on the Mac A
 ## Not yet tested
 
 - Apple's on-device model (`FoundationModels` on macOS 26). It compiles with the macOS 26 SDK but hasn't run.
+- Parakeet in the app. The unit tests cover its settings and model lookup, but it hasn't run in the app on a Mac.
 - Claude Haiku. Reading the key from a Keychain item that `security add-generic-password` made may make macOS ask once whether Dictation may use it.

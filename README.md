@@ -3,24 +3,22 @@
 An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
 <h3 align="center">
-  🔨 Swift app (recommended): <a href="#swift-app-recommended">Build instructions</a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  🍺 Homebrew + shell: <a href="#homebrew--shell">Instructions</a>
+  🔨 <a href="#install-the-swift-app">Install the Swift app</a>
 </h3>
 
 **Contents**
 
 - [How it works](#how-it-works)
-- [Swift app (recommended)](#swift-app-recommended)
-- [Homebrew + shell](#homebrew--shell)
-- [How the shell version works](#how-the-shell-version-works)
-- [Manual install](#manual-install)
+- [Install the Swift app](#install-the-swift-app)
 - [Using it](#using-it)
 - [Configuration](#configuration)
 - [Choosing a cleanup backend](#choosing-a-cleanup-backend)
   - [Alternative: Apple's on-device model](#alternative-apples-on-device-model)
   - [Alternative: Claude Haiku](#alternative-claude-haiku)
   - [Switching to Parakeet](#switching-to-parakeet)
+- [Alternative: Homebrew + shell](#alternative-homebrew--shell)
+  - [How the shell version works](#how-the-shell-version-works)
+  - [Manual install](#manual-install)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
 - [License](#license)
@@ -33,6 +31,7 @@ An open-source wrapper for dictation models that can be configured to run entire
 | whisper-server and llama-server | Bundled in the app, started and stopped by it | Installed by Homebrew, kept running by launchd |
 | Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
 | Setup | Run `install-app.sh`, then grant two permissions | Run `install.sh`, then set up Hammerspoon |
+| Hotkey | One held key, such as Right Option | One held key, or a chord such as Ctrl+Alt+D |
 | Needs Homebrew | Yes, for CMake | Yes |
 | Updates | `git pull`, then rerun `install-app.sh` | `git pull`, then rerun `install.sh` |
 
@@ -43,7 +42,7 @@ An open-source wrapper for dictation models that can be configured to run entire
 - **Hammerspoon** is a free Mac automation app that runs Lua scripts; the shell route uses it for the hotkey, the menu bar icon and the paste.
 - **launchd** is the part of macOS that starts background programs at login and restarts them if they stop; the shell route uses it to keep the two servers running.
 
-## Swift app (recommended)
+## Install the Swift app
 
 **Requirements:** macOS 14 or later, Xcode's command line tools (`xcode-select --install`) and Homebrew (from [brew.sh](https://brew.sh)). The script installs CMake with Homebrew if you don't have it.
 
@@ -59,7 +58,163 @@ The script checks your Mac, installs CMake if it's missing, builds the app (a fe
 
 macOS doesn't warn about an app your own Mac built. If you'd rather not build it, an unsigned copy is on the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest); macOS warns about it the first time, and [mac-app/README.md](mac-app/README.md) explains the one-time step to open it.
 
-## Homebrew + shell
+For the Hammerspoon and launchd version instead, see [Alternative: Homebrew + shell](#alternative-homebrew--shell).
+
+## Using it
+
+- **Hold Right Option** to talk; release to paste. Presses under 0.3 s are ignored.
+- **The menu bar microphone** is an outline when idle, solid red while recording and solid amber while it transcribes and cleans up. It fades while dictation is paused.
+- **Its menu** switches the cleanup backend, the hotkey, sounds and the overlay. A choice is written to `config.json` straight away, changing only that line, and takes effect at once. Apple's model is greyed out until you've built its helper.
+- **Servers.** The top of the menu says whether the background servers are running, stopped, or half up (for example "cleanup model stopped"). **Stop servers** shuts down the transcription server and the cleanup model and frees their memory (about 8 GB with Gemma 4 E4B); they stay off after a restart until you choose **Start servers**, which loads them again (the cleanup model takes a few seconds). While they're stopped, pressing the hotkey just flashes "Servers stopped".
+- **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across reloads and restarts. The servers keep running; stop them too if you want the memory back.
+- **Launch at login** starts the app (or Hammerspoon), and with it dictation, when you log in. The servers start at login on their own unless you've stopped them.
+- **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
+- **Text before the cursor.** When you start talking, the tool reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit. Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac: it's off whenever the cleanup is Claude Haiku, and **Use text before cursor** in the menu turns it off altogether.
+- **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
+- If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
+- The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
+
+## Configuration
+
+The microphone menu covers the common settings; in the app, Settings covers the rest, and every change applies at once. In the Hammerspoon version, pause and launch at login are kept by Hammerspoon, not in `config.json`, and the servers' on/off state is kept by launchd. For the rest, edit `~/.config/dictation/config.json`, then Hammerspoon menu › Reload Config (or the microphone menu › Reload dictation config). `dictate.sh` reads the file on every run, so a change to `cleanup` takes effect on the next dictation.
+
+| Key | Default | Notes |
+|---|---|---|
+| `hotkey` | `{"modifier": "rightalt"}` | Also `rightcmd`, `rightctrl`, `rightshift`, `fn`; or a chord: `{"mods": ["ctrl","alt"], "key": "d"}` |
+| `min_seconds` / `max_seconds` | 0.3 / 300 | Shortest press that counts; longest recording |
+| `sounds` | true | A "Tink" when recording starts |
+| `restore_clipboard_after_seconds` | 0.5 | Raise it if a slow app pastes your old clipboard |
+| `overlay` | true | The floating pill; `false` hides it |
+| `overlay_position` | `bottom` | `bottom` centre of the screen you're working on, or `mouse` to show it by the pointer |
+| `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
+| `transcriber` | `"whisper"` | App only: `"parakeet"` runs Parakeet instead (see [Switching to Parakeet](#switching-to-parakeet)) |
+| `language` | `en` | Sent to the transcription server |
+| `cursor_context` | true | Read the text before the cursor for Whisper and the local cleanup models; never used with Claude |
+| `vocabulary_path` | `~/.config/dictation/vocabulary.txt` | Your word list (see below) |
+| `whisper_prompt_chars` | 500 | How much of the word list goes to Whisper; it keeps only about 224 tokens of prompt |
+| `vocabulary` | none | Optional comma-separated terms, added after the file's |
+| `cleanup` | `"llama"` | `"llama"` (local llama-server), `"apple"` (Apple's on-device model), `"anthropic"` (Claude) or `"none"` (raw transcript) |
+| `api_timeout_seconds` | 5 | After this, the raw transcript is pasted. Applies to every backend. |
+| `prompt_path` | `~/.config/dictation/prompt.md` | Your cleanup instructions |
+| `llama_url` | `http://127.0.0.1:8179/v1/chat/completions` | llama-server's address |
+| `apple_helper_path` | `~/.dictation/apple-cleanup` | The built Apple helper |
+| `apple_guardrails` | `"permissive"` | `"permissive"` uses Apple's guardrails for text transformation; `"default"` uses the stricter standard ones |
+| `claude_model` | `claude-haiku-5-5` | `claude-sonnet-5-5` also works (slower, better at hard cleanups) |
+| `effort` | `low` | Claude's effort level; low is fastest |
+| `keychain_service` | `anthropic-dictation` | Keychain item holding your Anthropic key |
+
+**Vocabulary.** `~/.config/dictation/vocabulary.txt` holds the names, acronyms and jargon you say often, one per line. Lines starting with `#` are comments. A line such as `cliff -> CLIF` says Whisper tends to write the first when you mean the second. The terms go to Whisper as a prompt, in file order, until `whisper_prompt_chars` is reached, so put the ones Whisper gets wrong at the top. Every term, and each `->` correction, also goes to the cleanup model as spelling hints, and it fixes a misheard word only when the context fits. The file sits in `~/.config/dictation`, outside the repo, and `vocabulary.txt` is in `.gitignore` too, so your list never ends up on GitHub. Changes take effect on the next dictation.
+
+The default prompt fixes punctuation, joins sentences that a pause split with a stray period, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `prompt.md` to change any of that; every backend gets it as its instructions.
+
+**Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, `dictate.sh` strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript. 
+
+**Speed.** On Apple silicon, a 4B model at 4 bits should write roughly 40 to 100 words a second depending on the chip, so a typical paragraph adds about a second. The system prompt is cached between calls. Long dictations take longer: a minute or more of speech may pass 5 seconds and paste the raw transcript, so raise `api_timeout_seconds` if you dictate long passages. If the total is over 3 s, the timing line shows whether transcription or cleanup is slow. For transcription, try the smaller `ggml-large-v3-turbo-q5_0.bin` model or Parakeet.
+
+**Trying another model.** In the Hammerspoon version, download it once as in step 5 of [Manual install](#manual-install) with its own `-hf` name, put the same name on the `-hf` line of `~/Library/LaunchAgents/com.dictation.llama-server.plist`, then rerun the `bootout`, `enable` and `bootstrap` lines from step 5. `dictate.sh` doesn't name the model, so nothing else changes. Names to try:
+
+- `unsloth/gemma-4-E2B-it-GGUF:Q4_K_M`: Gemma 4 E2B, about 3 GB.
+- `unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M`: Qwen3 4B, about 2.5 GB.
+
+Each download stays in `~/.dictation/models/llama` until you delete it.
+
+## Choosing a cleanup backend
+
+| Backend | Extra RAM while idle | Download | Privacy | Notes |
+|---|---|---|---|---|
+| Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
+| Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
+| Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
+| Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
+| Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a Mac. |
+| `"none"` (raw transcript) | none | none | Stays on the Mac | No cleanup at all |
+
+If memory is tight, as on an 8 GB MacBook Air, try Apple's on-device model and turn off llama-server; otherwise keep Gemma 4 E4B. To turn off just llama-server and keep Whisper running:
+
+```bash
+launchctl bootout gui/$(id -u)/com.dictation.llama-server
+launchctl disable gui/$(id -u)/com.dictation.llama-server
+```
+
+**Stop servers** in the microphone menu also frees llama-server's memory, but it stops Whisper too. **Start servers** brings back whatever is turned off, llama-server included.
+
+## Alternative: Apple's on-device model
+
+Not yet tested.
+
+Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through the Foundation Models framework. Like llama.cpp, nothing leaves the Mac. Unlike it, there's no model for this tool to download and no server to keep running. The model does use memory while it runs, but macOS loads it on demand and can page it out, so nothing holds about 6 GB the way llama-server does. You can stop that agent if you settle on this.
+
+**Requirements**
+
+- macOS 26 or later.
+- Apple Intelligence turned on (System Settings › Apple Intelligence & Siri), with its models finished downloading. They take several GB of disk.
+- Xcode 26 or the Command Line Tools for macOS 26 (`xcode-select --install`), to build the helper.
+
+**Build the helper and try it**
+
+```bash
+swiftc -O -parse-as-library apple-cleanup.swift -o ~/.dictation/apple-cleanup
+printf '<transcript>um so the patient uh has ARDS and the the PEEP is ten</transcript>' | ~/.dictation/apple-cleanup --instructions ~/.config/dictation/prompt.md; echo
+```
+
+You should see the cleaned sentence and a line such as `apple-cleanup: 0.80s`. If it says the model is unavailable, the reason follows (for example, Apple Intelligence is off or the model is still downloading).
+
+**Switch** by setting `"cleanup": "apple"` in `~/.config/dictation/config.json`. Set it back to `"llama"` to compare the two on the same kind of clip; the Hammerspoon console shows each one's timing.
+
+**How it works.** `dictate.sh` sends the helper the same message the other backends get (spelling hints plus the transcript) on stdin, and the helper uses `prompt.md` as the model's instructions. It uses the permissive guardrails Apple provides for transforming text, because the standard ones can block clinical or otherwise sensitive words in what you dictate. Temperature is 0, so the same transcript gives the same result. You get the raw transcript whenever the helper is missing, the model is unavailable, generation fails (a guardrail, the context limit, rate limiting), it takes longer than `api_timeout_seconds`, or a drift check fires.
+
+**Why a one-shot helper.** Each dictation starts the helper fresh, which costs a few tens of milliseconds. The model belongs to macOS rather than to this program, so I expect a resident helper would save little. The exception is the first dictation after a long idle stretch, when macOS may need to load the model; Apple's advice to prewarm only when a request is at least a second away suggests loading can take about that long. If the console shows slow first runs, the fix is a small resident helper that calls `prewarm()` when you press the key.
+
+## Alternative: Claude Haiku
+
+Not yet tested on a real Mac.
+
+Set `"cleanup": "anthropic"` to send the transcript to Claude Haiku 5.5.
+
+**API key in the Keychain.** Create a key in the Anthropic Console (a separate key with a monthly spend limit is a good idea), then:
+
+```bash
+security add-generic-password -s anthropic-dictation -a "$USER" -w
+```
+
+It prompts for the key, so the key never lands in your shell history. To replace it later, add `-U`. Then set `"cleanup": "anthropic"`, and the next dictation's timing line reads `cleanup 0.8s (claude-haiku-5-5)`.
+
+**Cost.** Each dictation sends roughly 400 tokens and gets back about 100. At Haiku 5.5's current list price ($0.10 / $0.50 per million tokens) that's around $0.10 per thousand dictations.
+
+**Speed.** Thinking is switched off for Haiku (and set to `between_tools` for Sonnet 5.5, which can't switch it off). A slow call usually means the network.
+
+**Privacy.** The key is read from the Keychain on each run and handed to curl through a file descriptor, so it never appears in `ps` output, a file or the environment. API traffic falls under Anthropic's commercial terms, not consumer terms; check your organization's data-retention settings in the Console if that matters for what you dictate.
+
+## Switching to Parakeet
+
+Parakeet is NVIDIA's English speech model, run here through MLX. It can be faster than Whisper on long clips. It ignores the vocabulary prompt and the language setting; the cleanup model still gets your spelling hints.
+
+Install Parakeet once. The last line downloads its model once (about 1.2 GB); after that it runs offline.
+
+```bash
+brew install ffmpeg python@3.12
+/opt/homebrew/bin/python3.12 -m venv ~/.dictation/venv
+~/.dictation/venv/bin/pip install parakeet-mlx
+HF_HUB_DISABLE_TELEMETRY=1 ~/.dictation/venv/bin/python -c 'from parakeet_mlx import from_pretrained; from_pretrained("mlx-community/parakeet-tdt-0.6b-v2")'
+```
+
+**In the app,** choose **Transcription › Parakeet** in the menu bar menu (or in Settings). The app stops Whisper and starts Parakeet on the same port, using the Python in `~/.dictation/venv`; choose Whisper to switch back. The setup window shows these commands if Parakeet isn't installed yet. `parakeet_python` and `parakeet_model` in `config.json` point it elsewhere.
+
+**In the Hammerspoon version,** stop the Whisper server and start Parakeet's in its place:
+
+```bash
+launchctl bootout gui/$(id -u)/com.dictation.whisper-server
+sed "s|__HOME__|$HOME|g" launchd/com.dictation.parakeet-server.plist > ~/Library/LaunchAgents/com.dictation.parakeet-server.plist
+launchctl bootout gui/$(id -u)/com.dictation.parakeet-server 2>/dev/null; sleep 1
+launchctl enable gui/$(id -u)/com.dictation.parakeet-server
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dictation.parakeet-server.plist
+```
+
+It listens on the same port, so nothing else changes. Parakeet ignores the vocabulary prompt; the cleanup model still gets the spelling hints. To switch back, `bootout` the Parakeet agent and `bootstrap` the whisper one. Load only one at a time.
+
+## Alternative: Homebrew + shell
+
+The original version: Hammerspoon handles the hotkey and the paste, and launchd keeps the two servers running from Homebrew. Pick it if you want a hotkey chord such as Ctrl+Alt+D, or the servers running in the background for other tools on your Mac. It uses the same settings, word list and prompt as the app, so you can switch between them; run only one at a time.
 
 **Requirements:** Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). The installer adds everything else, Hammerspoon included.
 
@@ -231,153 +386,6 @@ Open Hammerspoon, then:
 The menu bar shows `●` while recording and `…` while working. The Hammerspoon console (menu › Console) prints each step's timing and the reason whenever raw text was pasted instead of the cleaned version.
 
 That's the whole install. The two sections after "Configuration" cover the optional cleanup backends.
-
-## Using it
-
-- **Hold Right Option** to talk; release to paste. Presses under 0.3 s are ignored.
-- **The menu bar microphone** is an outline when idle, solid red while recording and solid amber while it transcribes and cleans up. It fades while dictation is paused.
-- **Its menu** switches the cleanup backend, the hotkey, sounds and the overlay. A choice is written to `config.json` straight away, changing only that line, and takes effect at once. Apple's model is greyed out until you've built its helper.
-- **Servers.** The top of the menu says whether the background servers are running, stopped, or half up (for example "cleanup model stopped"). **Stop servers** shuts down the transcription server and the cleanup model and frees their memory (about 8 GB with Gemma 4 E4B); they stay off after a restart until you choose **Start servers**, which loads them again (the cleanup model takes a few seconds). While they're stopped, pressing the hotkey just flashes "Servers stopped".
-- **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across reloads and restarts. The servers keep running; stop them too if you want the memory back.
-- **Launch at login** starts Hammerspoon, and with it dictation, when you log in. The servers start at login on their own unless you've stopped them.
-- **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
-- **Text before the cursor.** When you start talking, the tool reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit. Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac: it's off whenever the cleanup is Claude Haiku, and **Use text before cursor** in the menu turns it off altogether.
-- **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
-- If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
-- The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
-
-## Configuration
-
-The microphone menu covers the common settings. Pause and launch at login are kept by Hammerspoon, not in `config.json`, and the servers' on/off state is kept by launchd. For the rest, edit `~/.config/dictation/config.json`, then Hammerspoon menu › Reload Config (or the microphone menu › Reload dictation config). `dictate.sh` reads the file on every run, so a change to `cleanup` takes effect on the next dictation.
-
-| Key | Default | Notes |
-|---|---|---|
-| `hotkey` | `{"modifier": "rightalt"}` | Also `rightcmd`, `rightctrl`, `rightshift`, `fn`; or a chord: `{"mods": ["ctrl","alt"], "key": "d"}` |
-| `min_seconds` / `max_seconds` | 0.3 / 300 | Shortest press that counts; longest recording |
-| `sounds` | true | A "Tink" when recording starts |
-| `restore_clipboard_after_seconds` | 0.5 | Raise it if a slow app pastes your old clipboard |
-| `overlay` | true | The floating pill; `false` hides it |
-| `overlay_position` | `bottom` | `bottom` centre of the screen you're working on, or `mouse` to show it by the pointer |
-| `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
-| `language` | `en` | Sent to the transcription server |
-| `cursor_context` | true | Read the text before the cursor for Whisper and the local cleanup models; never used with Claude |
-| `vocabulary_path` | `~/.config/dictation/vocabulary.txt` | Your word list (see below) |
-| `whisper_prompt_chars` | 500 | How much of the word list goes to Whisper; it keeps only about 224 tokens of prompt |
-| `vocabulary` | none | Optional comma-separated terms, added after the file's |
-| `cleanup` | `"llama"` | `"llama"` (local llama-server), `"apple"` (Apple's on-device model), `"anthropic"` (Claude) or `"none"` (raw transcript) |
-| `api_timeout_seconds` | 5 | After this, the raw transcript is pasted. Applies to every backend. |
-| `prompt_path` | `~/.config/dictation/prompt.md` | Your cleanup instructions |
-| `llama_url` | `http://127.0.0.1:8179/v1/chat/completions` | llama-server's address |
-| `apple_helper_path` | `~/.dictation/apple-cleanup` | The built Apple helper |
-| `apple_guardrails` | `"permissive"` | `"permissive"` uses Apple's guardrails for text transformation; `"default"` uses the stricter standard ones |
-| `claude_model` | `claude-haiku-5-5` | `claude-sonnet-5-5` also works (slower, better at hard cleanups) |
-| `effort` | `low` | Claude's effort level; low is fastest |
-| `keychain_service` | `anthropic-dictation` | Keychain item holding your Anthropic key |
-
-**Vocabulary.** `~/.config/dictation/vocabulary.txt` holds the names, acronyms and jargon you say often, one per line. Lines starting with `#` are comments. A line such as `cliff -> CLIF` says Whisper tends to write the first when you mean the second. The terms go to Whisper as a prompt, in file order, until `whisper_prompt_chars` is reached, so put the ones Whisper gets wrong at the top. Every term, and each `->` correction, also goes to the cleanup model as spelling hints, and it fixes a misheard word only when the context fits. The file sits in `~/.config/dictation`, outside the repo, and `vocabulary.txt` is in `.gitignore` too, so your list never ends up on GitHub. Changes take effect on the next dictation.
-
-The default prompt fixes punctuation, joins sentences that a pause split with a stray period, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `prompt.md` to change any of that; every backend gets it as its instructions.
-
-**Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, `dictate.sh` strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript. 
-
-**Speed.** On Apple silicon, a 4B model at 4 bits should write roughly 40 to 100 words a second depending on the chip, so a typical paragraph adds about a second. The system prompt is cached between calls. Long dictations take longer: a minute or more of speech may pass 5 seconds and paste the raw transcript, so raise `api_timeout_seconds` if you dictate long passages. If the total is over 3 s, the timing line shows whether transcription or cleanup is slow. For transcription, try the smaller `ggml-large-v3-turbo-q5_0.bin` model or Parakeet.
-
-**Trying another model.** Download it once as in step 5 with its own `-hf` name, put the same name on the `-hf` line of `~/Library/LaunchAgents/com.dictation.llama-server.plist`, then rerun the `bootout`, `enable` and `bootstrap` lines from step 5. `dictate.sh` doesn't name the model, so nothing else changes. Names to try:
-
-- `unsloth/gemma-4-E2B-it-GGUF:Q4_K_M`: Gemma 4 E2B, about 3 GB.
-- `unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M`: Qwen3 4B, about 2.5 GB.
-
-Each download stays in `~/.dictation/models/llama` until you delete it.
-
-## Choosing a cleanup backend
-
-| Backend | Extra RAM while idle | Download | Privacy | Notes |
-|---|---|---|---|---|
-| Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
-| Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
-| Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
-| Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
-| Claude Haiku | none | none | Transcript goes to Anthropic | Needs an API key and network; costs about $0.10 per thousand dictations. Not yet tested on a Mac. |
-| `"none"` (raw transcript) | none | none | Stays on the Mac | No cleanup at all |
-
-If memory is tight, as on an 8 GB MacBook Air, try Apple's on-device model and turn off llama-server; otherwise keep Gemma 4 E4B. To turn off just llama-server and keep Whisper running:
-
-```bash
-launchctl bootout gui/$(id -u)/com.dictation.llama-server
-launchctl disable gui/$(id -u)/com.dictation.llama-server
-```
-
-**Stop servers** in the microphone menu also frees llama-server's memory, but it stops Whisper too. **Start servers** brings back whatever is turned off, llama-server included.
-
-## Alternative: Apple's on-device model
-
-Not yet tested.
-
-Set `"cleanup": "apple"` and the cleanup runs on Apple's built-in model through the Foundation Models framework. Like llama.cpp, nothing leaves the Mac. Unlike it, there's no model for this tool to download and no server to keep running. The model does use memory while it runs, but macOS loads it on demand and can page it out, so nothing holds about 6 GB the way llama-server does. You can stop that agent if you settle on this.
-
-**Requirements**
-
-- macOS 26 or later.
-- Apple Intelligence turned on (System Settings › Apple Intelligence & Siri), with its models finished downloading. They take several GB of disk.
-- Xcode 26 or the Command Line Tools for macOS 26 (`xcode-select --install`), to build the helper.
-
-**Build the helper and try it**
-
-```bash
-swiftc -O -parse-as-library apple-cleanup.swift -o ~/.dictation/apple-cleanup
-printf '<transcript>um so the patient uh has ARDS and the the PEEP is ten</transcript>' | ~/.dictation/apple-cleanup --instructions ~/.config/dictation/prompt.md; echo
-```
-
-You should see the cleaned sentence and a line such as `apple-cleanup: 0.80s`. If it says the model is unavailable, the reason follows (for example, Apple Intelligence is off or the model is still downloading).
-
-**Switch** by setting `"cleanup": "apple"` in `~/.config/dictation/config.json`. Set it back to `"llama"` to compare the two on the same kind of clip; the Hammerspoon console shows each one's timing.
-
-**How it works.** `dictate.sh` sends the helper the same message the other backends get (spelling hints plus the transcript) on stdin, and the helper uses `prompt.md` as the model's instructions. It uses the permissive guardrails Apple provides for transforming text, because the standard ones can block clinical or otherwise sensitive words in what you dictate. Temperature is 0, so the same transcript gives the same result. You get the raw transcript whenever the helper is missing, the model is unavailable, generation fails (a guardrail, the context limit, rate limiting), it takes longer than `api_timeout_seconds`, or a drift check fires.
-
-**Why a one-shot helper.** Each dictation starts the helper fresh, which costs a few tens of milliseconds. The model belongs to macOS rather than to this program, so I expect a resident helper would save little. The exception is the first dictation after a long idle stretch, when macOS may need to load the model; Apple's advice to prewarm only when a request is at least a second away suggests loading can take about that long. If the console shows slow first runs, the fix is a small resident helper that calls `prewarm()` when you press the key.
-
-## Alternative: Claude Haiku
-
-Not yet tested on a real Mac.
-
-Set `"cleanup": "anthropic"` to send the transcript to Claude Haiku 5.5.
-
-**API key in the Keychain.** Create a key in the Anthropic Console (a separate key with a monthly spend limit is a good idea), then:
-
-```bash
-security add-generic-password -s anthropic-dictation -a "$USER" -w
-```
-
-It prompts for the key, so the key never lands in your shell history. To replace it later, add `-U`. Then set `"cleanup": "anthropic"`, and the next dictation's timing line reads `cleanup 0.8s (claude-haiku-5-5)`.
-
-**Cost.** Each dictation sends roughly 400 tokens and gets back about 100. At Haiku 5.5's current list price ($0.10 / $0.50 per million tokens) that's around $0.10 per thousand dictations.
-
-**Speed.** Thinking is switched off for Haiku (and set to `between_tools` for Sonnet 5.5, which can't switch it off). A slow call usually means the network.
-
-**Privacy.** The key is read from the Keychain on each run and handed to curl through a file descriptor, so it never appears in `ps` output, a file or the environment. API traffic falls under Anthropic's commercial terms, not consumer terms; check your organization's data-retention settings in the Console if that matters for what you dictate.
-
-## Switching to Parakeet
-
-Install Parakeet. The last line downloads its model once (about 1.2 GB); after that it runs offline.
-
-```bash
-brew install ffmpeg python@3.12
-/opt/homebrew/bin/python3.12 -m venv ~/.dictation/venv
-~/.dictation/venv/bin/pip install parakeet-mlx
-HF_HUB_DISABLE_TELEMETRY=1 ~/.dictation/venv/bin/python -c 'from parakeet_mlx import from_pretrained; from_pretrained("mlx-community/parakeet-tdt-0.6b-v2")'
-```
-
-Then stop the Whisper server and start Parakeet's in its place:
-
-```bash
-launchctl bootout gui/$(id -u)/com.dictation.whisper-server
-sed "s|__HOME__|$HOME|g" launchd/com.dictation.parakeet-server.plist > ~/Library/LaunchAgents/com.dictation.parakeet-server.plist
-launchctl bootout gui/$(id -u)/com.dictation.parakeet-server 2>/dev/null; sleep 1
-launchctl enable gui/$(id -u)/com.dictation.parakeet-server
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dictation.parakeet-server.plist
-```
-
-It listens on the same port, so nothing else changes. Parakeet ignores the vocabulary prompt; the cleanup model still gets the spelling hints. To switch back, `bootout` the Parakeet agent and `bootstrap` the whisper one. Load only one at a time.
 
 ## Privacy
 
