@@ -35,6 +35,9 @@ cp Resources/Info.plist "$app/Contents/Info.plist"
 # The cleanup prompt and starter vocabulary from the repository root; the
 # app copies them to ~/.config/dictation on first run if they're missing.
 cp ../prompt.md ../vocabulary.example.txt "$app/Contents/Resources/"
+# The app icon, drawn by a script so it can be rebuilt without design tools.
+swift scripts/make-icon.swift build/AppIcon.iconset
+iconutil -c icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 if [ "${SKIP_SERVERS:-0}" != 1 ]; then
   cp build/servers/whisper-server build/servers/llama-server "$app/Contents/Helpers/"
 fi

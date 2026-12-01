@@ -23,6 +23,14 @@ jobs:
       - run: swift test
       - name: Assemble the app (without the servers)
         run: SKIP_SERVERS=1 ./scripts/build-app.sh
+      - name: Check the icon is in the app
+        run: test -s build/Dictation.app/Contents/Resources/AppIcon.icns
+      - name: Keep the icon for a look
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-icon
+          path: mac-app/build/AppIcon.iconset/icon_512x512@2x.png
 
   servers:
     # The bundled whisper-server and llama-server, built from the pinned
