@@ -1,6 +1,6 @@
 # Dictation
 
-An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. <b>Requires</b> an Apple silicon Mac with macOS 14 or later, <a href="https://brew.sh">Homebrew</a>, and Xcode's command line tools (<code>xcode-select --install</code>).
+An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. Requires an Apple Silicon Mac with macOS 14 or later, <a href="https://brew.sh">Homebrew</a>, and Xcode's command line tools (<code>xcode-select --install</code>).
 
 **Contents**
 
