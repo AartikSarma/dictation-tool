@@ -95,7 +95,8 @@ final class DictationController {
     var microphoneAllowed: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
 
     var needsSetup: Bool {
-        !microphoneAllowed || !AX.isTrusted || models.whisper != .present
+        let transcriberReady = config.transcriber == .parakeet ? servers.parakeetReady : models.whisper == .present
+        return !microphoneAllowed || !AX.isTrusted || !transcriberReady
             || (config.needsLlama && models.llama != .present)
     }
 
@@ -122,6 +123,7 @@ final class DictationController {
         }
         reloadConfig()
         if key == "cleanup" && config.needsLlama { Task { await servers.start(.llama) } }
+        if key == "transcriber" { Task { await servers.restartTranscriber() } }
     }
 
     // MARK: Pause and login

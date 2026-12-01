@@ -1,14 +1,18 @@
 import Foundation
 import DictationCore
 
-/// Runs whisper-server and llama-server as child processes, listening on
-/// 127.0.0.1 only. The app bundle carries both programs in
+/// Runs the transcription server (whisper-server, or Parakeet's
+/// parakeet_server.py) and llama-server as child processes, listening on
+/// 127.0.0.1 only. The app bundle carries both servers' programs in
 /// Contents/Helpers; without them it falls back to Homebrew's copies.
+/// Parakeet runs under the Python you installed parakeet-mlx into.
 ///
 /// If something already answers on a server's port (for example the
 /// launchd agents from install.sh), the app uses it and leaves it alone.
 @MainActor
 final class ServerManager: ObservableObject {
+    /// The two jobs. `.whisper` is the transcription server, whichever
+    /// transcriber runs it.
     enum Kind: String, CaseIterable {
         case whisper, llama
         var program: String { self == .whisper ? "whisper-server" : "llama-server" }
@@ -20,6 +24,8 @@ final class ServerManager: ObservableObject {
         /// Another program is serving this port; the app doesn't manage it.
         case external
         case missingModel, missingProgram
+        /// Parakeet is chosen but its Python or model isn't set up.
+        case parakeetNotSetUp
         case failed(String)
 
         var usable: Bool { self == .running || self == .external }
@@ -32,6 +38,7 @@ final class ServerManager: ObservableObject {
             case .external: return "running (started outside the app)"
             case .missingModel: return "model not downloaded"
             case .missingProgram: return "server program missing"
+            case .parakeetNotSetUp: return "Parakeet isn't set up (see Set up…)"
             case .failed(let why): return "failed: \(why)"
             }
         }
@@ -57,6 +64,22 @@ final class ServerManager: ObservableObject {
 
     // MARK: Where things are
 
+    private var parakeet: Bool { config.transcriber == .parakeet }
+
+    /// The name used for the server's log file and in messages.
+    func serverName(_ kind: Kind) -> String {
+        kind == .whisper && parakeet ? "parakeet-server" : kind.program
+    }
+
+    /// parakeet_server.py inside the app.
+    private var parakeetScript: URL? { Bundle.main.url(forResource: "parakeet_server", withExtension: "py") }
+
+    /// Is Parakeet ready to run: its Python, the script and the model?
+    var parakeetReady: Bool {
+        FileManager.default.isExecutableFile(atPath: Paths.expand(config.parakeetPython).path)
+            && Parakeet.isDownloaded(model: config.parakeetModel, hfHome: Parakeet.hfHome())
+    }
+
     private func endpoint(_ kind: Kind) -> (host: String, port: Int) {
         let url = kind == .whisper ? config.transcribeURL : config.llamaURL
         return (url.host ?? "127.0.0.1", url.port ?? (kind == .whisper ? 8178 : 8179))
@@ -68,6 +91,10 @@ final class ServerManager: ObservableObject {
     }
 
     func program(_ kind: Kind) -> URL? {
+        if kind == .whisper && parakeet {
+            let python = Paths.expand(config.parakeetPython)
+            return FileManager.default.isExecutableFile(atPath: python.path) && parakeetScript != nil ? python : nil
+        }
         let candidates = [
             Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(kind.program)"),
             URL(fileURLWithPath: "/opt/homebrew/bin/\(kind.program)"),
@@ -77,6 +104,10 @@ final class ServerManager: ObservableObject {
 
     func model(_ kind: Kind) -> URL? {
         switch kind {
+        case .whisper where parakeet:
+            let hub = Parakeet.hfHome()
+            return Parakeet.isDownloaded(model: config.parakeetModel, hfHome: hub)
+                ? Parakeet.cacheDir(model: config.parakeetModel, hfHome: hub) : nil
         case .whisper:
             let url = Paths.expand(config.whisperModelPath)
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
@@ -94,6 +125,9 @@ final class ServerManager: ObservableObject {
     private func arguments(_ kind: Kind, model: URL) -> [String] {
         let port = String(endpoint(kind).port)
         switch kind {
+        case .whisper where parakeet:
+            return Parakeet.arguments(script: parakeetScript?.path ?? "", port: endpoint(kind).port,
+                                      model: config.parakeetModel)
         case .whisper:
             return ["--model", model.path, "--host", "127.0.0.1", "--port", port,
                     "--language", config.language, "--threads", "4"]
@@ -121,14 +155,19 @@ final class ServerManager: ObservableObject {
             return
         }
         guard config.manageServers else { set(kind, .stopped); return }
+        if kind == .whisper && parakeet && !parakeetReady { set(kind, .parakeetNotSetUp); return }
         guard let program = program(kind) else { set(kind, .missingProgram); return }
         guard let model = model(kind) else { set(kind, .missingModel); return }
+        let name = serverName(kind)
 
         let p = Process()
         p.executableURL = program
         p.arguments = arguments(kind, model: model)
         p.qualityOfService = .userInteractive
-        if let log = logHandle(kind) {
+        if kind == .whisper && parakeet {
+            p.environment = Parakeet.environment(base: ProcessInfo.processInfo.environment)
+        }
+        if let log = logHandle(name) {
             p.standardOutput = log
             p.standardError = log
         }
@@ -138,17 +177,17 @@ final class ServerManager: ObservableObject {
         do {
             try p.run()
         } catch {
-            set(kind, .failed("couldn't start \(kind.program)"))
+            set(kind, .failed("couldn't start \(name)"))
             Log.info("couldn't start \(program.path): \(error)")
             return
         }
         processes[kind] = p
         writePID(kind, p.processIdentifier)
         set(kind, .starting)
-        Log.info("started \(kind.program) on port \(endpoint(kind).port)")
+        Log.info("started \(name) on port \(endpoint(kind).port)")
 
         // The model takes a few seconds to load; llama-server says 503 until
-        // it's ready.
+        // it's ready, and Parakeet opens its port once the model is loaded.
         for _ in 0..<240 {
             if processes[kind] !== p { return }
             if await Health.answers(health, requireOK: kind == .llama) {
@@ -169,9 +208,9 @@ final class ServerManager: ObservableObject {
         // Like launchd's KeepAlive, but give up after a few quick crashes.
         let n = (restarts[kind] ?? 0) + 1
         restarts[kind] = n
-        Log.info("\(kind.program) exited with status \(proc.terminationStatus)")
+        Log.info("\(serverName(kind)) exited with status \(proc.terminationStatus)")
         if n > 3 {
-            set(kind, .failed("keeps stopping; see \(kind.program).log"))
+            set(kind, .failed("keeps stopping; see \(serverName(kind)).log"))
             return
         }
         set(kind, .starting)
@@ -192,6 +231,27 @@ final class ServerManager: ObservableObject {
         for kind in Kind.allCases where state(kind) != .external && processes[kind] == nil {
             if killAdopted(kind) { set(kind, .stopped) }
         }
+    }
+
+    /// Stops the transcription server and starts it again, after switching
+    /// between Whisper and Parakeet. One started outside the app is left
+    /// alone and stays in use.
+    func restartTranscriber() async {
+        restarts[.whisper] = 0
+        wanted.remove(.whisper)
+        if let p = processes[.whisper] {
+            p.terminate()
+            // Wait for the port to be free, so the new server can take it.
+            for _ in 0..<40 where p.isRunning {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            processes[.whisper] = nil
+            removePID(.whisper)
+        } else if state(.whisper) != .external, killAdopted(.whisper) {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        set(.whisper, .stopped)
+        await start(.whisper)
     }
 
     func stopForQuit() {
@@ -224,10 +284,10 @@ final class ServerManager: ObservableObject {
 
     // MARK: Logs and leftover processes
 
-    private func logHandle(_ kind: Kind) -> FileHandle? {
+    private func logHandle(_ name: String) -> FileHandle? {
         let fm = FileManager.default
         try? fm.createDirectory(at: Paths.logsDir, withIntermediateDirectories: true)
-        let url = Paths.logsDir.appendingPathComponent("\(kind.program).log")
+        let url = Paths.logsDir.appendingPathComponent("\(name).log")
         if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
         let h = try? FileHandle(forWritingTo: url)
         _ = try? h?.seekToEnd()
@@ -248,6 +308,8 @@ final class ServerManager: ObservableObject {
 
     /// A server this app started before it last quit or crashed, if it's
     /// still running. Checked by name, so a reused process ID isn't touched.
+    /// The transcription slot keeps one PID file whether it ran Whisper or
+    /// Parakeet (a Python).
     private func orphanPID(_ kind: Kind) -> Int32? {
         guard let text = try? String(contentsOf: pidFile(kind), encoding: .utf8),
               let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0,
@@ -262,7 +324,10 @@ final class ServerManager: ObservableObject {
         guard (try? ps.run()) != nil else { return nil }
         ps.waitUntilExit()
         let name = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return name.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(kind.program) ? pid : nil
+        let comm = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ours = comm.hasSuffix(kind.program)
+            || (kind == .whisper && comm.split(separator: "/").last?.lowercased().hasPrefix("python") == true)
+        return ours ? pid : nil
     }
 
     private var adopted: [Kind: Int32] = [:]

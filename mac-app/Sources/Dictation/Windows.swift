@@ -21,6 +21,29 @@ private func openPrivacyPane(_ anchor: String) {
     }
 }
 
+/// How to set up Parakeet, with a button that copies the commands.
+struct ParakeetHelp: View {
+    let config: DictationConfig
+
+    var body: some View {
+        let commands = Parakeet.setupCommands(python: config.parakeetPython, model: config.parakeetModel)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Parakeet runs under its own Python. Paste these into Terminal once; "
+                 + "the last line downloads the model (about 1.2 GB). It runs offline after that.")
+                .font(.callout).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(commands)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Copy commands") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(commands + "\n", forType: .string)
+            }
+        }
+    }
+}
+
 private func bytes(_ n: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
 }
@@ -35,6 +58,7 @@ struct SetupView: View {
     @ObservedObject private var servers: ServerManager
     @State private var mic = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var trusted = AX.isTrusted
+    @State private var parakeetReady = false
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     @MainActor init(controller: DictationController) {
@@ -75,7 +99,15 @@ struct SetupView: View {
                 }
             }
 
-            modelStep(.whisper, title: "Speech model", detail: "Whisper large-v3-turbo, \(models.sizeNote[.whisper] ?? "")")
+            if controller.config.transcriber == .parakeet {
+                step(done: parakeetReady, title: "Speech model",
+                     detail: parakeetReady ? "Parakeet (\(controller.config.parakeetModel)). Set up."
+                        : "Parakeet isn't set up yet. Choose Whisper under Transcription in the menu, "
+                        + "or run the commands below.") { EmptyView() }
+                if !parakeetReady { ParakeetHelp(config: controller.config).padding(.leading, 28) }
+            } else {
+                modelStep(.whisper, title: "Speech model", detail: "Whisper large-v3-turbo, \(models.sizeNote[.whisper] ?? "")")
+            }
             if controller.config.needsLlama {
                 modelStep(.llama, title: "Cleanup model",
                           detail: "\(controller.config.llamaModel), \(models.sizeNote[.llama] ?? "")")
@@ -90,8 +122,17 @@ struct SetupView: View {
         }
         .padding(20)
         .frame(width: 540)
+        .onAppear { parakeetReady = servers.parakeetReady }
         .onReceive(ticker) { _ in
             mic = AVCaptureDevice.authorizationStatus(for: .audio)
+            let ready = servers.parakeetReady
+            if ready != parakeetReady {
+                parakeetReady = ready
+                // Set up from Terminal while this window was open: start it.
+                if ready && servers.state(.whisper) == .parakeetNotSetUp {
+                    Task { await servers.start(.whisper) }
+                }
+            }
             let now = AX.isTrusted
             if now != trusted {
                 trusted = now
@@ -188,6 +229,20 @@ struct SettingsView: View {
                 }
                 TextField("Language", text: Binding(
                     get: { cfg.language }, set: { set("language", $0) }))
+            }
+            Section("Transcription") {
+                Picker("Speech model", selection: Binding(
+                    get: { cfg.transcriber }, set: { set("transcriber", $0.rawValue) })) {
+                    ForEach(Transcriber.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if cfg.transcriber == .parakeet {
+                    if controller.servers.parakeetReady {
+                        Text("Parakeet ignores the vocabulary prompt; the cleanup model still gets your terms.")
+                            .font(.callout).foregroundColor(.secondary)
+                    } else {
+                        ParakeetHelp(config: cfg)
+                    }
+                }
             }
             Section("Cleanup") {
                 Picker("Cleanup", selection: Binding(

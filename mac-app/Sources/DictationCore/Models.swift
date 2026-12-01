@@ -82,3 +82,57 @@ public enum ModelFiles {
         return (url, base)
     }
 }
+
+/// Parakeet runs as parakeet_server.py (shipped inside the app) under a
+/// Python you set up with parakeet-mlx, since bundling Python and MLX would
+/// add gigabytes to the app. It speaks whisper-server's API on the same port.
+public enum Parakeet {
+    /// The commands that install parakeet-mlx and download the model once,
+    /// the same ones as the Hammerspoon version's instructions.
+    public static func setupCommands(python: String, model: String) -> String {
+        let venv = python.hasSuffix("/bin/python") ? String(python.dropLast("/bin/python".count)) : "~/.dictation/venv"
+        return """
+            brew install ffmpeg python@3.12
+            /opt/homebrew/bin/python3.12 -m venv \(venv)
+            \(venv)/bin/pip install parakeet-mlx
+            HF_HUB_DISABLE_TELEMETRY=1 \(python) -c 'from parakeet_mlx import from_pretrained; from_pretrained("\(model)")'
+            """
+    }
+
+    /// Hugging Face's cache: $HF_HOME, or ~/.cache/huggingface.
+    public static func hfHome(environment: [String: String] = ProcessInfo.processInfo.environment,
+                              home: URL = Paths.home) -> URL {
+        if let h = environment["HF_HOME"], !h.isEmpty { return URL(fileURLWithPath: h) }
+        return home.appendingPathComponent(".cache/huggingface")
+    }
+
+    /// Where huggingface_hub keeps a downloaded repo:
+    /// hub/models--owner--name.
+    public static func cacheDir(model: String, hfHome: URL) -> URL {
+        hfHome.appendingPathComponent("hub/models--" + model.replacingOccurrences(of: "/", with: "--"))
+    }
+
+    /// Has the model been downloaded? Looks for a snapshot with files in it.
+    public static func isDownloaded(model: String, hfHome: URL) -> Bool {
+        let snapshots = cacheDir(model: model, hfHome: hfHome).appendingPathComponent("snapshots")
+        let fm = FileManager.default
+        guard let revisions = try? fm.contentsOfDirectory(atPath: snapshots.path) else { return false }
+        return revisions.contains { rev in
+            !((try? fm.contentsOfDirectory(atPath: snapshots.appendingPathComponent(rev).path)) ?? []).isEmpty
+        }
+    }
+
+    public static func arguments(script: String, port: Int, model: String) -> [String] {
+        [script, "--port", String(port), "--model", model]
+    }
+
+    /// Offline once downloaded, no telemetry, and Homebrew on the PATH for
+    /// ffmpeg, which parakeet-mlx uses to read audio.
+    public static func environment(base: [String: String]) -> [String: String] {
+        var env = base
+        env["HF_HUB_OFFLINE"] = "1"
+        env["HF_HUB_DISABLE_TELEMETRY"] = "1"
+        env["PATH"] = "/opt/homebrew/bin:/usr/bin:/bin"
+        return env
+    }
+}

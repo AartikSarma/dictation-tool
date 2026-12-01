@@ -83,6 +83,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(ActionItem("Launch at login", checked: c.launchAtLogin) { c.launchAtLogin.toggle() })
         menu.addItem(.separator())
 
+        let transcribers = NSMenu()
+        for t in Transcriber.allCases {
+            transcribers.addItem(ActionItem(t.title, checked: cfg.transcriber == t) {
+                c.set("transcriber", t.rawValue)
+            })
+        }
+        let transcriberItem = NSMenuItem(title: "Transcription", action: nil, keyEquivalent: "")
+        transcriberItem.submenu = transcribers
+        menu.addItem(transcriberItem)
+
         let cleanup = NSMenu()
         let appleWhy = AppleCleanup.unavailableReason
         for backend in CleanupBackend.allCases {

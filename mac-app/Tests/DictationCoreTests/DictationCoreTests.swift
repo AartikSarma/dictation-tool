@@ -94,6 +94,19 @@ final class ConfigTests: XCTestCase {
         XCTAssertTrue(chord.unsupportedHotkey)
     }
 
+    func testTranscriber() {
+        let d = DictationConfig(json: [:])
+        XCTAssertEqual(d.transcriber, .whisper)
+        XCTAssertEqual(d.parakeetPython, "~/.dictation/venv/bin/python")
+        XCTAssertEqual(d.parakeetModel, "mlx-community/parakeet-tdt-0.6b-v2")
+        let p = DictationConfig(json: ["transcriber": "parakeet", "parakeet_python": "/opt/py/bin/python",
+                                       "parakeet_model": "mlx-community/parakeet-tdt-0.6b-v3"])
+        XCTAssertEqual(p.transcriber, .parakeet)
+        XCTAssertEqual(p.parakeetPython, "/opt/py/bin/python")
+        XCTAssertEqual(p.parakeetModel, "mlx-community/parakeet-tdt-0.6b-v3")
+        XCTAssertEqual(DictationConfig(json: ["transcriber": "vosk"]).transcriber, .whisper)
+    }
+
     func testStoreKeepsOtherKeys() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -195,5 +208,39 @@ final class PipelineTests: XCTestCase {
         let p = DictationPipeline { _, _, _ in "hello there" }
         let out = await p.run(wav: Data(), inputs: inputs(nil))
         XCTAssertEqual(out, .raw("hello there", reason: "cleanup is off"))
+    }
+}
+
+final class ParakeetTests: XCTestCase {
+    func testHFHome() {
+        let home = URL(fileURLWithPath: "/Users/me")
+        XCTAssertEqual(Parakeet.hfHome(environment: [:], home: home).path, "/Users/me/.cache/huggingface")
+        XCTAssertEqual(Parakeet.hfHome(environment: ["HF_HOME": "/data/hf"], home: home).path, "/data/hf")
+    }
+
+    func testFindsADownloadedModel() throws {
+        let hub = FileManager.default.temporaryDirectory.appendingPathComponent("hf-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: hub) }
+        let model = "mlx-community/parakeet-tdt-0.6b-v2"
+        XCTAssertFalse(Parakeet.isDownloaded(model: model, hfHome: hub))
+        let snapshot = Parakeet.cacheDir(model: model, hfHome: hub).appendingPathComponent("snapshots/abc123")
+        XCTAssertTrue(snapshot.path.hasSuffix("hub/models--mlx-community--parakeet-tdt-0.6b-v2/snapshots/abc123"))
+        try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
+        XCTAssertFalse(Parakeet.isDownloaded(model: model, hfHome: hub), "an empty snapshot isn't a download")
+        try Data("{}".utf8).write(to: snapshot.appendingPathComponent("config.json"))
+        XCTAssertTrue(Parakeet.isDownloaded(model: model, hfHome: hub))
+    }
+
+    func testArgumentsEnvironmentAndCommands() {
+        XCTAssertEqual(Parakeet.arguments(script: "/A/parakeet_server.py", port: 8178, model: "m/p"),
+                       ["/A/parakeet_server.py", "--port", "8178", "--model", "m/p"])
+        let env = Parakeet.environment(base: ["HOME": "/Users/me"])
+        XCTAssertEqual(env["HF_HUB_OFFLINE"], "1")
+        XCTAssertEqual(env["HOME"], "/Users/me")
+        XCTAssertTrue(env["PATH"]?.hasPrefix("/opt/homebrew/bin") == true)
+        let cmds = Parakeet.setupCommands(python: "~/.dictation/venv/bin/python", model: "m/p")
+        XCTAssertTrue(cmds.contains("-m venv ~/.dictation/venv\n"))
+        XCTAssertTrue(cmds.contains("~/.dictation/venv/bin/pip install parakeet-mlx"))
+        XCTAssertTrue(cmds.contains(#"from_pretrained("m/p")"#))
     }
 }

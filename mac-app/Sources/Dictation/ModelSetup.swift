@@ -99,6 +99,8 @@ final class ModelSetup: ObservableObject {
 
     func download(_ kind: ServerManager.Kind) {
         guard downloads[kind] == nil else { return }
+        // Parakeet's model comes with its own setup commands, not from here.
+        guard !(kind == .whisper && config.transcriber == .parakeet) else { return }
         setStatus(kind, .downloading(done: 0, total: 0))
         Task {
             do {

@@ -33,6 +33,19 @@ public enum CleanupBackend: String, CaseIterable {
     public var isLocal: Bool { self != .anthropic }
 }
 
+/// What turns speech into text. Both answer on transcribe_url with the
+/// same API, so the rest of the pipeline doesn't change.
+public enum Transcriber: String, CaseIterable {
+    case whisper, parakeet
+
+    public var title: String {
+        switch self {
+        case .whisper: return "Whisper (whisper.cpp)"
+        case .parakeet: return "Parakeet (English only)"
+        }
+    }
+}
+
 /// Keys you hold on their own to dictate.
 public enum HotkeyModifier: String, CaseIterable {
     case rightalt, rightcmd, rightctrl, rightshift, fn
@@ -85,8 +98,13 @@ public struct DictationConfig: Equatable {
     public var appleGuardrails = "permissive"
 
     // Used only by the app.
-    /// Start and stop whisper-server and llama-server itself.
+    /// Start and stop the transcription server and llama-server itself.
     public var manageServers = true
+    public var transcriber: Transcriber = .whisper
+    /// The Python that has parakeet-mlx installed; the same virtual
+    /// environment the Hammerspoon version's Parakeet instructions make.
+    public var parakeetPython = "~/.dictation/venv/bin/python"
+    public var parakeetModel = "mlx-community/parakeet-tdt-0.6b-v2"
     public var whisperModelPath = "~/.dictation/models/ggml-large-v3-turbo.bin"
     public var whisperModelURL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
     /// Hugging Face repo and quantization, as llama-server's -hf takes them.
@@ -136,6 +154,9 @@ public struct DictationConfig: Equatable {
         promptPath = json["prompt_path"] as? String ?? promptPath
         appleGuardrails = json["apple_guardrails"] as? String ?? appleGuardrails
         manageServers = json["manage_servers"] as? Bool ?? manageServers
+        if let s = json["transcriber"] as? String, let t = Transcriber(rawValue: s) { transcriber = t }
+        parakeetPython = json["parakeet_python"] as? String ?? parakeetPython
+        parakeetModel = json["parakeet_model"] as? String ?? parakeetModel
         whisperModelPath = json["whisper_model_path"] as? String ?? whisperModelPath
         whisperModelURL = json["whisper_model_url"] as? String ?? whisperModelURL
         llamaModel = json["llama_model"] as? String ?? llamaModel
