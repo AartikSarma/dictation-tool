@@ -4,6 +4,41 @@ An open-source wrapper for dictation models that can be configured to run entire
 
 **Requirements:** an Apple silicon Mac (M1 or later). Each way of installing below lists what else it needs.
 
+## How it works
+
+Hold a key, speak, let go. Five steps turn your speech into typed text, all on your Mac:
+
+```mermaid
+flowchart LR
+    A["Hold the hotkey<br/>(Right Option)"] --> B["Record from<br/>the microphone"]
+    B --> C["whisper-server<br/>turns speech into text"]
+    C --> D["llama-server with Gemma<br/>cleans up the text"]
+    D --> E["Paste at<br/>the cursor"]
+```
+
+The two ways to install it run the same steps with different parts:
+
+| Step | Native app | Homebrew + shell |
+|---|---|---|
+| Hotkey, recording, paste, menu bar icon | Dictation.app | Hammerspoon, with this repo's Lua scripts |
+| whisper-server and llama-server | Bundled in the app, started and stopped by it | Installed by Homebrew, kept running by launchd |
+| Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
+| Setup | Download, open, grant two permissions | Run `install.sh`, then set up Hammerspoon |
+| Needs Homebrew | No | Yes |
+| Updates | Download the new release | `git pull`, then rerun `install.sh` |
+| Best for | Using it as is | Changing how it works (the scripts are plain text) |
+
+Both use the same settings, word list and cleanup prompt in `~/.config/dictation`, so you can switch between them.
+
+The parts, in the order they come up:
+
+- **whisper.cpp** runs OpenAI's Whisper speech recognition model on your Mac. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
+- **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google, which fixes punctuation, removes filler words and applies your word list. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
+- **Accessibility permission** is the macOS setting (System Settings › Privacy & Security › Accessibility) that lets an app see a held key and paste into other apps. Whichever program handles the hotkey needs it, along with the microphone permission.
+- **Homebrew** is a package manager that installs command-line programs on a Mac.
+- **Hammerspoon** is a free Mac automation app that runs Lua scripts; the shell route uses it for the hotkey, the menu bar icon and the paste.
+- **launchd** is the part of macOS that starts background programs at login and restarts them if they stop; the shell route uses it to keep the two servers running.
+
 ## Native app
 
 **Requirements:** macOS 14 or later; nothing else for the download. Building the app yourself also needs Xcode's command line tools, Homebrew and CMake.
@@ -34,7 +69,7 @@ LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M ./install.sh
 
 To take it all out again, run `./uninstall.sh`. It stops the servers and deletes the installed files but keeps the downloaded models and your config; `./uninstall.sh --remove-models` also deletes the models, and `./uninstall.sh --purge` deletes everything. Homebrew packages stay installed.
 
-## How it works
+## How the shell version works
 
 ```
 hold Right Option ─► rec (sox) records 16 kHz mono WAV to $TMPDIR
