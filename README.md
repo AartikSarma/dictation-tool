@@ -1,10 +1,14 @@
 # Dictation
 
-An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. Two alternatives for the cleanup step are one config line away: Apple's on-device model (also fully local) and Claude Haiku (sends the transcript to the Anthropic API). Neither alternative has been tested on a real Mac yet; the default whisper.cpp and Gemma setup has.
+An open-source wrapper for dictation models that can be configured to run entirely locally. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
-## Quick install
+**Requirements:** an Apple silicon Mac (M1 or later) and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). 
 
-**Requirements:** an Apple silicon Mac (M1 or later) and Homebrew in `/opt/homebrew` (get it from [brew.sh](https://brew.sh) if you don't have it). Intel Macs aren't supported: the Homebrew paths, Metal acceleration and the 2 to 3 second target all assume Apple silicon, and the installer stops on an Intel Mac.
+## Native app (experimental)
+
+The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app. Download it from the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest); it's new and not signed by Apple, so see [mac-app/README.md](mac-app/README.md) for the one-time step to open it, how to build it yourself, and what signing and notarizing would take.
+
+## Homebrew + shell
 
 Clone the repository into your home folder, then run the installer:
 
@@ -25,10 +29,6 @@ LLAMA_MODEL=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M ./install.sh
 ```
 
 To take it all out again, run `./uninstall.sh`. It stops the servers and deletes the installed files but keeps the downloaded models and your config; `./uninstall.sh --remove-models` also deletes the models, and `./uninstall.sh --purge` deletes everything. Homebrew packages stay installed.
-
-## Native app (experimental)
-
-The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app, that does the same job without Hammerspoon, launchd or the install script: it runs the two servers itself, downloads the models on first run and walks you through the permissions. Download it from the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest); it's new and not signed by Apple, so see [mac-app/README.md](mac-app/README.md) for the one-time step to open it, how to build it yourself, and what signing and notarizing would take.
 
 ## How it works
 
@@ -189,7 +189,6 @@ That's the whole install. The two sections after "Configuration" cover the optio
 - **Launch at login** starts Hammerspoon, and with it dictation, when you log in. The servers start at login on their own unless you've stopped them.
 - **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
 - **Text before the cursor.** When you start talking, the tool reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit (not yet tried on a real Mac). Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac: it's off whenever the cleanup is Claude Haiku, and **Use text before cursor** in the menu turns it off altogether.
-- **Spacing.** A space goes before the pasted text when it follows a word or punctuation, but not at the start of a line or field, after a space, or after an opening bracket or quote. The tool checks the character before the cursor through Accessibility, even with the text-before-cursor feature off or with Claude; that character is never sent anywhere. Where an app hides it, the tool assumes you're carrying on from your last dictation if you dictate again in the same window within 10 minutes, unless you've since typed a space or Return, or moved the cursor with the keyboard.
 - **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
