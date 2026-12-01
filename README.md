@@ -12,7 +12,7 @@ An open-source wrapper for dictation models that can be configured to run entire
 
 | Step | Native app | Homebrew + shell |
 |---|---|---|
-| Hotkey, recording, paste, menu bar icon | Dictation.app | Hammerspoon, with this repo's Lua scripts |
+| Hotkey, recording, paste, menu bar | Dictation.app | Hammerspoon, with this repo's Lua scripts |
 | whisper-server and llama-server | Bundled in the app, started and stopped by it | Installed by Homebrew, kept running by launchd |
 | Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
 | Setup | Download, open, grant two permissions | Run `install.sh`, then set up Hammerspoon |
