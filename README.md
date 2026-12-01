@@ -6,16 +6,6 @@ An open-source wrapper for dictation models that can be configured to run entire
 
 ## How it works
 
-Hold a key, speak, let go. Five steps turn your speech into typed text, all on your Mac:
-
-```mermaid
-flowchart LR
-    A["Hold the hotkey<br/>(Right Option)"] --> B["Record from<br/>the microphone"]
-    B --> C["whisper-server<br/>turns speech into text"]
-    C --> D["llama-server with Gemma<br/>cleans up the text"]
-    D --> E["Paste at<br/>the cursor"]
-```
-
 The two ways to install it run the same steps with different parts:
 
 | Step | Native app | Homebrew + shell |
