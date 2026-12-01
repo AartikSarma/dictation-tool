@@ -6,6 +6,10 @@ An open-source wrapper for dictation models that can be configured to run entire
   🔨 <a href="#install-the-swift-app">Install the Swift app</a>
 </h3>
 
+<p align="center">
+  <b>Requires</b> an Apple silicon Mac with macOS 14 or later, <a href="https://brew.sh">Homebrew</a>, and Xcode's command line tools (<code>xcode-select --install</code>).
+</p>
+
 **Contents**
 
 - [How it works](#how-it-works)
