@@ -10,7 +10,7 @@ The two ways to install it run the same steps with different parts:
 
 | Step | Native app | Homebrew + shell |
 |---|---|---|
-| Install | [Download](https://github.com/AartikSarma/dictation-tool/releases/latest) | See ## Homebrew + shell | 
+| Install | [Download](https://github.com/AartikSarma/dictation-tool/releases/latest) | [Instructions](#homebrew--shell) | 
 | Hotkey, recording, paste, menu bar icon | Dictation.app | Hammerspoon, with this repo's Lua scripts |
 | whisper-server and llama-server | Bundled in the app, started and stopped by it | Installed by Homebrew, kept running by launchd |
 | Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
