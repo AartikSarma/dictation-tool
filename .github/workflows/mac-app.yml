@@ -2,11 +2,19 @@ name: mac-app
 
 on:
   push:
-    paths: ["mac-app/**", ".github/workflows/mac-app.yml"]
+    paths: ["mac-app/**", "install-app.sh", "tests/test_install_app.sh", ".github/workflows/mac-app.yml"]
   pull_request:
-    paths: ["mac-app/**", ".github/workflows/mac-app.yml"]
+    paths: ["mac-app/**", "install-app.sh", "tests/test_install_app.sh", ".github/workflows/mac-app.yml"]
 
 jobs:
+  install-script:
+    # install-app.sh against stand-ins, plus shellcheck. No Mac needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck install-app.sh tests/test_install_app.sh
+      - run: bash tests/test_install_app.sh
+
   build:
     strategy:
       fail-fast: false

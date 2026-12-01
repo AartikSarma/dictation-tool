@@ -2,7 +2,19 @@
 
 A self-contained macOS menu bar app that does what the Hammerspoon setup does, with no Hammerspoon, launchd agents or shell scripts. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
 
-## Download the app
+## Build and install (recommended)
+
+You need an Apple silicon Mac with macOS 14 or later, Xcode's command line tools (`xcode-select --install`) and Homebrew. From a clone of the repository:
+
+```bash
+git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-tool
+cd ~/dictation-tool
+./install-app.sh
+```
+
+`install-app.sh` checks the Mac, installs CMake with Homebrew if it's missing, runs `scripts/build-app.sh`, copies the app to Applications (asking before it replaces an older copy) and opens it. It doesn't remove the Hammerspoon version; if that's set up, it says so (see [Alongside the Hammerspoon version](#alongside-the-hammerspoon-version)). To update, `git pull` and run it again. macOS doesn't block an app built on the same Mac, so there's no Open Anyway step.
+
+## Download a prebuilt copy
 
 You need an Apple silicon Mac with macOS 14 or later. Nothing else: the servers are inside the app, and it downloads the models itself.
 
@@ -30,14 +42,14 @@ To publish a new version, push a tag such as `v0.2.0`; `.github/workflows/releas
 
 What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in `config.json` falls back to Right Option), Intel Macs, or Parakeet.
 
-## Build it
+## Build it by hand
 
 You need an Apple silicon Mac with macOS 14 or later, Xcode or the Xcode command line tools (Swift 5.9 or newer), and Homebrew for CMake, which builds the servers. With `SKIP_SERVERS=1` (below) you need Homebrew's `whisper-cpp` and `llama.cpp` instead of CMake.
 
 ```bash
 brew install cmake
-git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-swift
-cd ~/dictation-swift/mac-app
+git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-tool
+cd ~/dictation-tool/mac-app
 ./scripts/build-app.sh
 ```
 

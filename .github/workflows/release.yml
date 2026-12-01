@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Dictation.app for Apple silicon Macs, macOS 14 or later. It isn't signed with an Apple Developer ID, so macOS blocks it the first time: see \"Download the app\" in mac-app/README.md for the one-time Open Anyway step."
+          notes="Dictation.app for Apple silicon Macs, macOS 14 or later. It isn't signed with an Apple Developer ID, so macOS blocks it the first time: see \"Download a prebuilt copy\" in mac-app/README.md for the one-time Open Anyway step."
           zip="build/Dictation-$GITHUB_REF_NAME.zip"
           # If the release already exists (made by hand, or a rerun), add the zip to it.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then

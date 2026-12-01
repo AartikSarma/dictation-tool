@@ -3,7 +3,7 @@
 An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
 <h3 align="center">
-  🖥️ Swift app (unsigned): <a href="https://github.com/AartikSarma/dictation-tool/releases/latest">Download</a>
+  🔨 Swift app (recommended): <a href="#swift-app-recommended">Build instructions</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   🍺 Homebrew + shell: <a href="#homebrew--shell">Instructions</a>
 </h3>
@@ -11,7 +11,7 @@ An open-source wrapper for dictation models that can be configured to run entire
 **Contents**
 
 - [How it works](#how-it-works)
-- [Native app](#native-app)
+- [Swift app (recommended)](#swift-app-recommended)
 - [Homebrew + shell](#homebrew--shell)
 - [How the shell version works](#how-the-shell-version-works)
 - [Manual install](#manual-install)
@@ -27,14 +27,14 @@ An open-source wrapper for dictation models that can be configured to run entire
 
 ## How it works
 
-| Step | Native app | Homebrew + shell |
+| Step | Swift app | Homebrew + shell |
 |---|---|---|
 | Hotkey, recording, paste, menu bar | Dictation.app | Hammerspoon, with this repo's Lua scripts |
 | whisper-server and llama-server | Bundled in the app, started and stopped by it | Installed by Homebrew, kept running by launchd |
 | Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
-| Setup | Download, open, grant two permissions | Run `install.sh`, then set up Hammerspoon |
-| Needs Homebrew | No | Yes |
-| Updates | Download the new release | `git pull`, then rerun `install.sh` |
+| Setup | Run `install-app.sh`, then grant two permissions | Run `install.sh`, then set up Hammerspoon |
+| Needs Homebrew | Yes, for CMake | Yes |
+| Updates | `git pull`, then rerun `install-app.sh` | `git pull`, then rerun `install.sh` |
 
 - **whisper.cpp** runs OpenAI's Whisper speech recognition model on your Mac. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
 - **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google, which fixes punctuation, removes filler words and applies your word list. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
@@ -43,11 +43,21 @@ An open-source wrapper for dictation models that can be configured to run entire
 - **Hammerspoon** is a free Mac automation app that runs Lua scripts; the shell route uses it for the hotkey, the menu bar icon and the paste.
 - **launchd** is the part of macOS that starts background programs at login and restarts them if they stop; the shell route uses it to keep the two servers running.
 
-## Native app
+## Swift app (recommended)
 
-**Requirements:** macOS 14 or later; nothing else for the download. Building the app yourself also needs Xcode's command line tools, Homebrew and CMake.
+**Requirements:** macOS 14 or later, Xcode's command line tools (`xcode-select --install`) and Homebrew (from [brew.sh](https://brew.sh)). The script installs CMake with Homebrew if you don't have it.
 
-The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app. Download it from the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest). The file is unsigned and macOS will give a warning. See [mac-app/README.md](mac-app/README.md) for instructions or how to build it yourself on your Mac.
+The [`mac-app`](mac-app) folder holds Dictation.app, a menu bar app with both servers inside. Clone the repository and run the app installer:
+
+```bash
+git clone https://github.com/AartikSarma/dictation-tool.git ~/dictation-tool
+cd ~/dictation-tool
+./install-app.sh
+```
+
+The script checks your Mac, installs CMake if it's missing, builds the app (a few minutes the first time, while it compiles the two servers), copies it to Applications and opens it. If an older copy is there, it asks before replacing it. The app then asks for the microphone and Accessibility and downloads the two models. To update, run `git pull`, then `./install-app.sh` again.
+
+macOS doesn't warn about an app your own Mac built. If you'd rather not build it, an unsigned copy is on the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest); macOS warns about it the first time, and [mac-app/README.md](mac-app/README.md) explains the one-time step to open it.
 
 ## Homebrew + shell
 
