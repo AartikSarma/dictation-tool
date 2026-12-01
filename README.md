@@ -2,7 +2,11 @@
 
 An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
-| Install | [Download](https://github.com/AartikSarma/dictation-tool/releases/latest) | [Instructions](#homebrew--shell) | 
+<h3 align="center">
+  🖥️ Swift app (unsigned): <a href="https://github.com/AartikSarma/dictation-tool/releases/latest">Download</a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  🍺 Homebrew + shell: <a href="#homebrew--shell">Instructions</a>
+</h3>
 
 ## How it works
 
