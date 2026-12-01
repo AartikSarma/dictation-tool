@@ -56,7 +56,7 @@ cd ~/dictation-tool
 
 The script checks your Mac, installs CMake if it's missing, builds the app (a few minutes the first time, while it compiles the two servers), copies it to Applications and opens it. If an older copy is there, it asks before replacing it. The app then asks for the microphone and Accessibility and downloads the two models. To update, run `git pull`, then `./install-app.sh` again.
 
-macOS doesn't warn about an app your own Mac built. If you'd rather not build it, an unsigned copy is on the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest); macOS warns about it the first time, and [mac-app/README.md](mac-app/README.md) explains the one-time step to open it.
+macOS doesn't warn about an app your own Mac built. If you'd rather not build it, an unsigned copy is on the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest). See [mac-app/README.md](mac-app/README.md) for how to open an unsigned app on macOS.
 
 For the Hammerspoon and launchd version instead, see [Alternative: Homebrew + shell](#alternative-homebrew--shell).
 
