@@ -2,25 +2,18 @@
 
 An open-source wrapper for dictation models that can be configured to run entirely locally on an Apple Silicon Mac. The speech is transcribed on your Mac, cleaned up by a language model, and pasted at the cursor. This can be installed either as a Swift app or using a shell script to install Homebrew packages. 
 
-**Requirements:** an Apple silicon Mac (M1 or later). Each way of installing below lists what else it needs.
+| Install | [Download](https://github.com/AartikSarma/dictation-tool/releases/latest) | [Instructions](#homebrew--shell) | 
 
 ## How it works
 
-The two ways to install it run the same steps with different parts:
-
 | Step | Native app | Homebrew + shell |
 |---|---|---|
-| Install | [Download](https://github.com/AartikSarma/dictation-tool/releases/latest) | [Instructions](#homebrew--shell) | 
 | Hotkey, recording, paste, menu bar icon | Dictation.app | Hammerspoon, with this repo's Lua scripts |
 | whisper-server and llama-server | Bundled in the app, started and stopped by it | Installed by Homebrew, kept running by launchd |
 | Models (about 7 GB) | Downloaded by the app on first run | Downloaded by `install.sh` |
 | Setup | Download, open, grant two permissions | Run `install.sh`, then set up Hammerspoon |
 | Needs Homebrew | No | Yes |
 | Updates | Download the new release | `git pull`, then rerun `install.sh` |
-
-Both use the same settings, word list and cleanup prompt in `~/.config/dictation`, so you can switch between them.
-
-The parts, in the order they come up:
 
 - **whisper.cpp** runs OpenAI's Whisper speech recognition model on your Mac. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
 - **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google, which fixes punctuation, removes filler words and applies your word list. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
