@@ -7,6 +7,7 @@ An open-source wrapper for dictation models that can be configured to run entire
   🔨 <a href="#install-the-swift-app">Install the Swift app</a>
 </h3>
 </center>
+
 **Contents**
 
 - [How it works](#how-it-works)
