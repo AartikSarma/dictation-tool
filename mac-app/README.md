@@ -2,7 +2,7 @@
 
 A self-contained macOS menu bar app that does what the Hammerspoon setup does, with no Hammerspoon, launchd agents or shell scripts. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
 
-**Status: written but never built.** It was written on a machine without a Swift compiler or a Mac, so expect a few compile errors on the first build and some behaviour to check by hand. The Hammerspoon version in the repository root is unchanged and still works.
+**Status: builds, but not yet run on a real Mac.** GitHub's macOS 15 and macOS 26 runners build the app and the two servers and pass the unit tests on every push (`.github/workflows/mac-app.yml`), but nobody has held the key and dictated with it yet. The Hammerspoon version in the repository root is unchanged and still works.
 
 ## What it does
 
@@ -84,11 +84,9 @@ None of this has been done. The app isn't sandboxed, so it can't go on the Mac A
 
 ## Not tested yet
 
-Everything here is untested on a real Mac. In particular:
+The build and the unit tests run on GitHub's Macs, and the pinned whisper.cpp and llama.cpp releases build into servers that start. Nothing has been used by hand yet: the hotkey, recording, pasting, the pill, the windows and the downloads all need a first real try. In particular:
 
-- The first build. Expect small compile fixes.
-- The pinned whisper.cpp and llama.cpp releases and their CMake options in `scripts/build-servers.sh`.
 - The cleanup model's file name: the app asks Hugging Face's API for the `.gguf` in the repo that matches the quantization, because it couldn't be checked from here.
-- Apple's on-device model (`FoundationModels` on macOS 26). It is compiled in only when the SDK has it.
+- Apple's on-device model (`FoundationModels` on macOS 26). It compiles with the macOS 26 SDK but hasn't run.
 - Launch at login with an ad hoc signature, and how macOS keeps the Accessibility permission across rebuilds.
 - Reading the Claude key from a Keychain item that `security add-generic-password` made: macOS may ask once whether Dictation may use it.

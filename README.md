@@ -28,7 +28,7 @@ To take it all out again, run `./uninstall.sh`. It stops the servers and deletes
 
 ## Native app (experimental)
 
-The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app, that does the same job without Hammerspoon, launchd or the install script: it runs the two servers itself, downloads the models on first run and walks you through the permissions. It hasn't been built on a Mac yet. See [mac-app/README.md](mac-app/README.md) to build it, and for what signing and notarizing a downloadable .dmg would take.
+The [`mac-app`](mac-app) folder holds a native menu bar app, Dictation.app, that does the same job without Hammerspoon, launchd or the install script: it runs the two servers itself, downloads the models on first run and walks you through the permissions. It builds and passes its tests on GitHub's Macs, but hasn't been used for real yet. See [mac-app/README.md](mac-app/README.md) to build it, and for what signing and notarizing a downloadable .dmg would take.
 
 ## How it works
 
