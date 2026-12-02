@@ -145,7 +145,9 @@ final class MemoWatcher {
         config.memosSource == .voiceMemos ? MemoPaths.voiceMemosFolder : Paths.expand(config.memosFolder)
     }
 
-    private func listFiles() -> Result<[MemoFile], Status> {
+    private enum Listing { case success([MemoFile]), failure(Status) }
+
+    private func listFiles() -> Listing {
         let fm = FileManager.default
         let voice = config.memosSource == .voiceMemos
         let dir = watchedFolder
@@ -301,8 +303,9 @@ final class MemoWatcher {
             for (n, piece) in paragraphs.enumerated() {
                 status = .working(title: title, done: ranges.count + n * cleanupSteps / paragraphs.count,
                                   total: ranges.count + cleanupSteps)
-                if !llamaGone, !(try await waitForTurn(llama: cfg.memoCleanup == .llama)) {
-                    llamaGone = true
+                if !llamaGone {
+                    let ready = try await waitForTurn(llama: cfg.memoCleanup == .llama)
+                    if !ready { llamaGone = true }
                 }
                 if llamaGone {
                     out.append(piece)

@@ -14,7 +14,7 @@ public enum Paths {
         let h = home.standardizedFileURL.path
         let p = url.standardizedFileURL.path
         if p == h { return "~" }
-        return p.hasPrefix(h + "/") ? "~" + p.dropFirst(h.count) : p
+        return p.hasPrefix(h + "/") ? "~" + String(p.dropFirst(h.count)) : p
     }
 
     /// Expands a leading ~ to the home folder.
