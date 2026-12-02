@@ -244,3 +244,151 @@ final class ParakeetTests: XCTestCase {
         XCTAssertTrue(cmds.contains(#"from_pretrained("m/p")"#))
     }
 }
+
+final class MemoTests: XCTestCase {
+    let utc = TimeZone(identifier: "UTC")!
+
+    func testConfigReadsMemoSettings() {
+        let c = DictationConfig(json: [
+            "memos_enabled": true, "memos_source": "folder", "memos_folder": "~/Inbox",
+            "memos_output_dir": "~/Notes", "memos_append_file": "~/Notes/all.md", "memos_cleanup": false,
+        ])
+        XCTAssertTrue(c.memosEnabled)
+        XCTAssertEqual(c.memosSource, .folder)
+        XCTAssertEqual(c.memosFolder, "~/Inbox")
+        XCTAssertEqual(c.memosOutputDir, "~/Notes")
+        XCTAssertEqual(c.memosAppendFile, "~/Notes/all.md")
+        XCTAssertEqual(c.memoCleanup, .none)
+        let d = DictationConfig(json: [:])
+        XCTAssertFalse(d.memosEnabled)
+        XCTAssertEqual(d.memosSource, .voiceMemos)
+        XCTAssertNil(d.memosAppendFile)
+        XCTAssertEqual(d.memoCleanup, .llama)
+        // Memos never go to Claude.
+        XCTAssertEqual(DictationConfig(json: ["cleanup": "anthropic"]).memoCleanup, .none)
+        XCTAssertEqual(DictationConfig(json: ["cleanup": "apple"]).memoCleanup, .apple)
+    }
+
+    func testAbbreviatePath() {
+        XCTAssertEqual(Paths.abbreviate(Paths.home.appendingPathComponent("Documents/x")), "~/Documents/x")
+        XCTAssertEqual(Paths.abbreviate(URL(fileURLWithPath: "/tmp/x")), "/tmp/x")
+    }
+
+    func testPendingPicksNewSettledAudioOldestFirst() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        var ledger = MemoLedger(since: Date(timeIntervalSince1970: 5_000))
+        ledger.done["done.m4a"] = .init(at: now, title: "t", output: "/x.md")
+        ledger.failures["broken.m4a"] = MemoLedger.maxAttempts
+        ledger.failures["retry.m4a"] = 1
+        func f(_ name: String, _ added: Double, size: Int64 = 100) -> MemoFile {
+            MemoFile(key: name, url: URL(fileURLWithPath: "/m/" + name),
+                     added: Date(timeIntervalSince1970: added), size: size)
+        }
+        let files = [
+            f("b.qta", 9_000), f("a.m4a", 8_000), f("old.m4a", 4_000), f("done.m4a", 9_000),
+            f("broken.m4a", 9_000), f("retry.m4a", 9_500), f("syncing.m4a", 9_995),
+            f("empty.m4a", 9_000, size: 0), f("CloudRecordings.db", 9_000), f(".hidden.m4a", 9_000),
+        ]
+        XCTAssertEqual(MemoFiles.pending(files, ledger: ledger, now: now).map(\.key),
+                       ["a.m4a", "b.qta", "retry.m4a"])
+    }
+
+    func testLedgerRoundTripsAndListsRecent() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("memos-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var l = MemoLedger(since: Date(timeIntervalSince1970: 1_000))
+        l.done["a"] = .init(at: Date(timeIntervalSince1970: 2_000), title: "A", output: "/a.md")
+        l.done["b"] = .init(at: Date(timeIntervalSince1970: 3_000), title: "B", output: "/b.md")
+        l.done["silent"] = .init(at: Date(timeIntervalSince1970: 4_000), title: "S", output: nil)
+        l.failures["c"] = 2
+        let store = MemoLedgerStore(url: url)
+        try store.save(l)
+        XCTAssertEqual(store.load(), l)
+        XCTAssertEqual(l.recent(5).map(\.title), ["B", "A"])
+        XCTAssertNil(MemoLedgerStore(url: url.appendingPathExtension("missing")).load())
+    }
+
+    func testChunksCutAtTheQuietestSpot() {
+        let rate = 100 // 10 samples per tenth of a second keeps the test small
+        var s = [Int16](repeating: 1000, count: rate * 70)
+        // Quiet at 20 s and 47 s.
+        for i in (rate * 20)..<(rate * 20 + 10) { s[i] = 0 }
+        for i in (rate * 47)..<(rate * 47 + 30) { s[i] = 0 }
+        let r = MemoChunker.ranges(s, sampleRate: rate, minimum: 15, maximum: 30)
+        XCTAssertEqual(r.first?.lowerBound, 0)
+        XCTAssertEqual(r.last?.upperBound, s.count)
+        for (a, b) in zip(r, r.dropFirst()) { XCTAssertEqual(a.upperBound, b.lowerBound) }
+        XCTAssertEqual(r.map(\.count).dropLast().allSatisfy { $0 >= rate * 15 && $0 <= rate * 30 }, true)
+        XCTAssertEqual(r[0].upperBound, rate * 20 + 5)
+        XCTAssertEqual(r[1].upperBound, rate * 47 + 10)
+        XCTAssertEqual(MemoChunker.ranges([Int16](repeating: 5, count: rate * 10), sampleRate: rate),
+                       [0..<(rate * 10)])
+        XCTAssertEqual(MemoChunker.ranges([], sampleRate: rate), [])
+    }
+
+    func testSilence() {
+        XCTAssertTrue(MemoChunker.isSilent(ArraySlice([Int16](repeating: 20, count: 3200))))
+        var loud = [Int16](repeating: 20, count: 3200)
+        for i in 1600..<1700 { loud[i] = 8000 }
+        XCTAssertFalse(MemoChunker.isSilent(ArraySlice(loud)))
+    }
+
+    func testPiecesKeepWholeSentences() {
+        let text = "First one. Second one is here! Third? Fourth sentence ends."
+        XCTAssertEqual(MemoText.pieces(text, maxChars: 30),
+                       ["First one. Second one is here!", "Third? Fourth sentence ends."])
+        XCTAssertEqual(MemoText.pieces(text), [text])
+        let long = Array(repeating: "word", count: 20).joined(separator: " ")
+        let p = MemoText.pieces(long, maxChars: 24)
+        XCTAssertTrue(p.allSatisfy { $0.count <= 24 })
+        XCTAssertEqual(p.joined(separator: " "), long)
+        XCTAssertEqual(MemoText.pieces(""), [])
+    }
+
+    func testTitles() {
+        XCTAssertEqual(MemoText.displayTitle("Grant ideas"), "Grant ideas")
+        XCTAssertEqual(MemoText.displayTitle("New Recording 12"), "Voice memo")
+        XCTAssertEqual(MemoText.displayTitle("20261201 153012-ABCD1234"), "Voice memo")
+        XCTAssertEqual(MemoText.displayTitle("2026-12-01T15:30:12Z"), "Voice memo")
+        XCTAssertEqual(MemoText.displayTitle(nil), "Voice memo")
+        XCTAssertEqual(MemoText.displayTitle("  "), "Voice memo")
+    }
+
+    func testDateFromVoiceMemoName() {
+        let d = MemoText.dateFromVoiceMemoName("20261201 153012-ABCD1234.m4a", timeZone: utc)
+        XCTAssertEqual(d, Date(timeIntervalSince1970: 1_796_139_012))
+        XCTAssertNil(MemoText.dateFromVoiceMemoName("Grant ideas.m4a", timeZone: utc))
+    }
+
+    func testDurations() {
+        XCTAssertEqual(MemoText.duration(44.6), "45 s")
+        XCTAssertEqual(MemoText.duration(250), "4 min")
+        XCTAssertEqual(MemoText.duration(3900), "1 h 5 min")
+        XCTAssertEqual(MemoText.duration(7200), "2 h")
+    }
+
+    func testFileNamesAndMarkdown() {
+        let when = Date(timeIntervalSince1970: 1_796_139_012) // 2026-12-01 15:30:12 UTC
+        XCTAssertEqual(MemoText.fileName(title: "Grant ideas: R01/DP2?", recorded: when, timeZone: utc),
+                       "2026-12-01 1530 Grant ideas- R01-DP2.md")
+        XCTAssertEqual(MemoText.fileName(title: "...", recorded: when, timeZone: utc), "2026-12-01 1530.md")
+        let md = MemoText.markdown(title: "Grant ideas", recorded: when, seconds: 250,
+                                   paragraphs: ["One.", "Two."], note: "A note.", timeZone: utc)
+        XCTAssertTrue(md.hasPrefix("# Grant ideas\n\n_Recorded Tuesday, December 1, 2026 at 3:30"))
+        XCTAssertTrue(md.contains("· 4 min_\n\n_A note._\n\nOne.\n\nTwo.\n"))
+        XCTAssertEqual(MemoText.body(fromMarkdown: md), "One.\n\nTwo.")
+        let section = MemoText.appendSection(title: "Grant ideas", recorded: when, seconds: 250,
+                                             paragraphs: ["One."], timeZone: utc)
+        XCTAssertTrue(section.hasPrefix("\n## Grant ideas\n\n_Recorded "))
+        XCTAssertTrue(section.hasSuffix("_\n\nOne.\n"))
+    }
+
+    func testUniqueURL() {
+        let dir = URL(fileURLWithPath: "/notes")
+        let taken: Set<String> = ["/notes/a.md", "/notes/a 2.md"]
+        XCTAssertEqual(MemoText.uniqueURL(in: dir, name: "a.md", exists: { taken.contains($0.path) }).path,
+                       "/notes/a 3.md")
+        XCTAssertEqual(MemoText.uniqueURL(in: dir, name: "b.md", exists: { taken.contains($0.path) }).path,
+                       "/notes/b.md")
+    }
+}

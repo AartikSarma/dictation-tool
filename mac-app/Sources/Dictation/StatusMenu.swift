@@ -125,6 +125,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             c.set("cursor_context", !cfg.cursorContext)
         })
         menu.addItem(.separator())
+        menu.addItem(Self.memosItem(c))
+        menu.addItem(.separator())
 
         menu.addItem(ActionItem("Settings…") { c.showSettings() })
         menu.addItem(ActionItem("Set up…") { c.showSetup() })

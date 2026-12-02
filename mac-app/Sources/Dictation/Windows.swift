@@ -275,6 +275,51 @@ struct SettingsView: View {
                         .font(.callout).foregroundColor(.secondary)
                 }
             }
+            Section("Voice memos") {
+                Toggle("Transcribe new voice memos", isOn: Binding(
+                    get: { cfg.memosEnabled }, set: { set("memos_enabled", $0) }))
+                Picker("Recordings", selection: Binding(
+                    get: { cfg.memosSource }, set: { set("memos_source", $0.rawValue) })) {
+                    ForEach(MemoSource.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if cfg.memosSource == .voiceMemos {
+                    HStack {
+                        Text("Reading the Voice Memos app's recordings needs Full Disk Access.")
+                            .font(.callout).foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Open Settings") { controller.openFullDiskAccessSettings() }
+                    }
+                } else {
+                    HStack {
+                        Text(cfg.memosFolder).font(.callout).foregroundColor(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Choose…") { controller.chooseMemoFolder(); cfg = controller.config }
+                    }
+                }
+                HStack {
+                    Text("Save to \(cfg.memosOutputDir)").font(.callout)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Choose…") { controller.chooseMemoOutputFolder(); cfg = controller.config }
+                }
+                HStack {
+                    Text(cfg.memosAppendFile.map { "Also add each to \($0)" } ?? "Also add each to one file: off")
+                        .font(.callout).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if cfg.memosAppendFile == nil {
+                        Button("Choose…") { controller.chooseMemoAppendFile(); cfg = controller.config }
+                    } else {
+                        Button("Turn off") { set("memos_append_file", nil) }
+                    }
+                }
+                Toggle("Clean up memos with the local cleanup model", isOn: Binding(
+                    get: { cfg.memosCleanup && cfg.cleanup.isLocal }, set: { set("memos_cleanup", $0) }))
+                    .disabled(!cfg.cleanup.isLocal)
+                Text("Memos are transcribed and cleaned up on this Mac and never sent to Claude.")
+                    .font(.callout).foregroundColor(.secondary)
+            }
             Section("Files") {
                 HStack {
                     Button("Edit vocabulary") { StatusMenu.openText(Paths.expand(cfg.vocabularyPath)) }

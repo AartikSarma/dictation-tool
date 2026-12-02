@@ -9,6 +9,14 @@ public enum Paths {
     public static var modelsDir: URL { home.appendingPathComponent(".dictation/models") }
     public static var logsDir: URL { home.appendingPathComponent("Library/Logs/Dictation") }
 
+    /// The path with the home folder written as ~, as config.json keeps it.
+    public static func abbreviate(_ url: URL) -> String {
+        let h = home.standardizedFileURL.path
+        let p = url.standardizedFileURL.path
+        if p == h { return "~" }
+        return p.hasPrefix(h + "/") ? "~" + p.dropFirst(h.count) : p
+    }
+
     /// Expands a leading ~ to the home folder.
     public static func expand(_ path: String) -> URL {
         if path == "~" { return home }
@@ -112,6 +120,20 @@ public struct DictationConfig: Equatable {
     /// A .gguf file to use instead of looking one up from llamaModel.
     public var llamaModelPath: String?
 
+    // Voice memos (the app only).
+    /// Transcribe new recordings in the background.
+    public var memosEnabled = false
+    public var memosSource: MemoSource = .voiceMemos
+    /// The folder to watch when memosSource is .folder.
+    public var memosFolder = "~/Library/Mobile Documents/com~apple~CloudDocs/Dictation Inbox"
+    /// Where each memo's transcript is saved, one Markdown file per memo.
+    public var memosOutputDir = "~/Documents/Voice Memo Transcripts"
+    /// Also add every transcript to the end of this one file.
+    public var memosAppendFile: String?
+    /// Clean up memo transcripts with the local cleanup model. Memos are
+    /// never sent to Claude: with Claude chosen, they're saved unedited.
+    public var memosCleanup = true
+
     public init() {}
 
     /// Did config.json ask for a chord ({"mods": ..., "key": ...})? The app
@@ -161,6 +183,12 @@ public struct DictationConfig: Equatable {
         whisperModelURL = json["whisper_model_url"] as? String ?? whisperModelURL
         llamaModel = json["llama_model"] as? String ?? llamaModel
         llamaModelPath = json["llama_model_path"] as? String
+        memosEnabled = json["memos_enabled"] as? Bool ?? memosEnabled
+        if let s = json["memos_source"] as? String, let m = MemoSource(rawValue: s) { memosSource = m }
+        memosFolder = json["memos_folder"] as? String ?? memosFolder
+        memosOutputDir = json["memos_output_dir"] as? String ?? memosOutputDir
+        if let s = json["memos_append_file"] as? String, !s.isEmpty { memosAppendFile = s }
+        memosCleanup = json["memos_cleanup"] as? Bool ?? memosCleanup
     }
 
     /// Text before the cursor goes only to Whisper and the local cleanup
@@ -169,6 +197,13 @@ public struct DictationConfig: Equatable {
 
     /// Does the cleanup need llama-server running?
     public var needsLlama: Bool { cleanup == .llama }
+
+    /// The cleanup for memos: the dictation cleanup when it runs on this
+    /// Mac, otherwise none. Memos never leave the Mac.
+    public var memoCleanup: CleanupBackend {
+        guard memosCleanup, cleanup.isLocal else { return .none }
+        return cleanup
+    }
 }
 
 private extension Dictionary where Key == String, Value == Any {

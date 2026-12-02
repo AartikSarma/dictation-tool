@@ -16,6 +16,8 @@ final class DictationController {
     let models: ModelSetup
     let overlay = OverlayController()
     weak var menu: StatusMenu?
+    /// Voice memos transcribed in the background.
+    private(set) lazy var memos = MemoWatcher(controller: self)
 
     private let hotkey = HotkeyMonitor()
     private var recorder: Recorder?
@@ -108,6 +110,7 @@ final class DictationController {
         overlay.position = config.overlayPosition
         overlay.enabled = config.overlay
         hotkey.modifier = config.hotkey
+        memos.configChanged()
         menu?.refresh()
     }
 
@@ -121,7 +124,9 @@ final class DictationController {
             NSSound.beep()
             return
         }
+        if key == "memos_enabled", value as? Bool == true { memos.didEnable() }
         reloadConfig()
+        if key.hasPrefix("memos_") { memos.scan() }
         if key == "cleanup" && config.needsLlama { Task { await servers.start(.llama) } }
         if key == "transcriber" { Task { await servers.restartTranscriber() } }
     }

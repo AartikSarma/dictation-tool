@@ -27,6 +27,10 @@
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Dictation saves the transcripts of your voice memos in the folder you choose.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Dictation saves the transcripts of your voice memos in the folder you choose.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Dictation records while you hold the dictation key, transcribes it on this Mac and types the text at your cursor.</string>
 </dict>

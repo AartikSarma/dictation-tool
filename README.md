@@ -11,6 +11,7 @@ An open-source wrapper for dictation models that can be configured to run entire
 - [How it works](#how-it-works)
 - [Install the Swift app](#install-the-swift-app)
 - [Using it](#using-it)
+- [Voice memos](#voice-memos)
 - [Configuration](#configuration)
 - [Choosing a cleanup backend](#choosing-a-cleanup-backend)
   - [Alternative: Apple's on-device model](#alternative-apples-on-device-model)
@@ -73,6 +74,23 @@ For the Hammerspoon and launchd version instead, see [Alternative: Homebrew + sh
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
 
+## Voice memos
+
+The Swift app can transcribe voice memos you record on your iPhone. Each new memo goes through the same local transcription and cleanup as dictation and is saved as a Markdown file, by default in `~/Documents/Voice Memo Transcripts`. Turn it on in the microphone menu › **Voice memos** › **Transcribe new memos**, or in Settings. The Homebrew + shell version doesn't have this feature.
+
+**Where the recordings come from.** Pick one in the same menu:
+
+- **From the Voice Memos app** (the default). With Voice Memos turned on under iCloud on both the iPhone and the Mac, memos sync to the Mac on their own. If new ones don't show up, open Voice Memos on the Mac. The app reads them from `~/Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings`, which macOS protects, so it needs **Full Disk Access**: menu › Voice memos › **Open Full Disk Access settings…**, then turn on Dictation (use **+** to add it from Applications if it isn't listed). Memo titles come from Voice Memos' own database when it can read them; otherwise transcripts are named by date.
+- **From a folder.** Share a memo from the phone (Voice Memos › ••• › Share › Save to Files) into a folder the Mac can see. The default is `Dictation Inbox` in iCloud Drive, which the app creates the first time. **Choose folder…** picks another. This needs no Full Disk Access, but you send each memo by hand.
+
+**What you get.** One file per memo, named like `2026-12-01 1530 Grant ideas.md`, with the title, when it was recorded and how long it is, then the text in paragraphs. **Also add each to one file…** appends every transcript to a single running file as well. The menu lists the five latest; click one to copy its text, or choose **Paste … at the cursor** to put the latest where you're typing. **Transcribe a file…** does any recording you pick (drag a memo out of Voice Memos into Finder first).
+
+**What it picks up.** Only memos that arrive after you turn the feature on, so it doesn't work through years of old ones. **Transcribe older memos** reaches back a day, a week or a month. The app checks every 30 seconds and waits until a file has been still for 20 seconds, so it doesn't read one that's still syncing. `~/.dictation/memos.json` records what's done; after three failed tries it skips a file. Delete a file's entry there to transcribe it again.
+
+**Live dictation comes first.** A long memo goes to the transcription server in pieces of 15 to 30 seconds, cut at pauses, and to the cleanup model a few sentences at a time. No new piece goes out while you're dictating, so dictation waits at most for the one piece in flight, usually a second or two. Silent stretches are skipped, since Whisper tends to invent words for silence. Memos of up to four hours are transcribed.
+
+**Cleanup.** Memos use the local cleanup model you chose for dictation (Gemma or Apple's model). They're never sent to Claude: with Claude chosen, memos are saved as raw transcripts. **Clean up memos** in the menu turns cleanup off for memos alone. If the cleanup fails on a paragraph, that paragraph keeps the raw transcript and a note at the top of the file says so.
+
 ## Configuration
 
 The microphone menu covers the common settings; in the app, Settings covers the rest, and every change applies at once. In the Hammerspoon version, pause and launch at login are kept by Hammerspoon, not in `config.json`, and the servers' on/off state is kept by launchd. For the rest, edit `~/.config/dictation/config.json`, then Hammerspoon menu › Reload Config (or the microphone menu › Reload dictation config). `dictate.sh` reads the file on every run, so a change to `cleanup` takes effect on the next dictation.
@@ -101,6 +119,12 @@ The microphone menu covers the common settings; in the app, Settings covers the 
 | `claude_model` | `claude-haiku-5-5` | `claude-sonnet-5-5` also works (slower, better at hard cleanups) |
 | `effort` | `low` | Claude's effort level; low is fastest |
 | `keychain_service` | `anthropic-dictation` | Keychain item holding your Anthropic key |
+| `memos_enabled` | false | App only: transcribe new voice memos (see [Voice memos](#voice-memos)) |
+| `memos_source` | `"voice_memos"` | App only: `"voice_memos"` (the Voice Memos app, needs Full Disk Access) or `"folder"` |
+| `memos_folder` | `~/Library/Mobile Documents/com~apple~CloudDocs/Dictation Inbox` | App only: the folder to watch with `"folder"` (this one is `Dictation Inbox` in iCloud Drive) |
+| `memos_output_dir` | `~/Documents/Voice Memo Transcripts` | App only: where each transcript is saved |
+| `memos_append_file` | none | App only: also add every transcript to the end of this file |
+| `memos_cleanup` | true | App only: clean up memos with the local cleanup model; never Claude |
 
 **Vocabulary.** `~/.config/dictation/vocabulary.txt` holds the names, acronyms and jargon you say often, one per line. Lines starting with `#` are comments. A line such as `cliff -> CLIF` says Whisper tends to write the first when you mean the second. The terms go to Whisper as a prompt, in file order, until `whisper_prompt_chars` is reached, so put the ones Whisper gets wrong at the top. Every term, and each `->` correction, also goes to the cleanup model as spelling hints, and it fixes a misheard word only when the context fits. The file sits in `~/.config/dictation`, outside the repo, and `vocabulary.txt` is in `.gitignore` too, so your list never ends up on GitHub. Changes take effect on the next dictation.
 
@@ -390,6 +414,7 @@ That's the whole install. The two sections after "Configuration" cover the optio
 
 - **Network.** With the default llama cleanup, `dictate.sh` makes two requests, both to 127.0.0.1: the clip to whisper-server on port 8178 and the transcript to llama-server on port 8179. Both servers listen on 127.0.0.1 only; llama-server runs in offline mode after the one-time download. Apple cleanup makes only the first request and runs the model inside macOS. Only `"cleanup": "anthropic"` sends anything off the machine, to `https://api.anthropic.com/v1/messages`. Hammerspoon and sox need no network.
 - **Text before the cursor.** Read only for the local backends and never sent off the Mac. It's saved next to the clip in `$TMPDIR` for `dictate.sh` and deleted with it.
+- **Voice memos.** Read from your Mac's disk, transcribed and cleaned up on 127.0.0.1 like dictation, and saved where you chose. They're never sent to Claude, even with Claude chosen for dictation. The log shows each memo's length and timings, never its words or title.
 - **Nothing kept.** The WAV lives in your private `$TMPDIR` and is deleted after each run. Transcripts go to curl and the helper on stdin, so they never appear in `ps`, and stay in memory; logs show timings and error reasons only.
 
 ## Troubleshooting
@@ -406,6 +431,9 @@ That's the whole install. The two sections after "Configuration" cover the optio
 | "local model returned HTTP 503" | The model is still loading after a restart; wait a few seconds |
 | Raw text pasted instead of cleaned | The console line says why: timeout, server error, a drift check, or (Apple) model unavailable or a guardrail, or (Claude) no Keychain item or HTTP error |
 | Your old clipboard got pasted | Raise `restore_clipboard_after_seconds` |
+| Voice memos menu says "Needs Full Disk Access" | Turn on Dictation in System Settings › Privacy & Security › Full Disk Access. After updating the app, remove it there and add it again |
+| Voice memos menu says "No Voice Memos on this Mac yet" | Turn on Voice Memos under iCloud on the iPhone and the Mac, then open Voice Memos on the Mac once |
+| A memo never gets transcribed | It arrived before you turned the feature on (use **Transcribe older memos**), or it failed three times: `~/Library/Logs/Dictation/dictation.log` says why |
 | Right Option types characters you need | Use `rightcmd` or a chord in `hotkey` |
 
 ## License

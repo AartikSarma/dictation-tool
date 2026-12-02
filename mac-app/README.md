@@ -83,7 +83,7 @@ Don't run both at once: both would react to Right Option and paste twice. Either
 
 ### After a rebuild
 
-An ad hoc signature changes with every build, and macOS ties the Accessibility and microphone permissions to it. After rebuilding, macOS may treat the app as new: if the hotkey stops working, remove Dictation from Accessibility in System Settings and add it again. A Developer ID signature (below) doesn't have this problem.
+An ad hoc signature changes with every build, and macOS ties the Accessibility and microphone permissions to it. After rebuilding, macOS may treat the app as new: if the hotkey stops working, remove Dictation from Accessibility in System Settings and add it again. The same goes for Full Disk Access if you transcribe voice memos from the Voice Memos app. A Developer ID signature (below) doesn't have this problem.
 
 ## Settings only the app uses
 
@@ -97,6 +97,7 @@ An ad hoc signature changes with every build, and macOS ties the Accessibility a
 | `transcriber` | `"whisper"` | `"parakeet"` runs Parakeet on the transcription port instead. |
 | `parakeet_python` | `~/.dictation/venv/bin/python` | The Python with `parakeet-mlx` installed. |
 | `parakeet_model` | `mlx-community/parakeet-tdt-0.6b-v2` | The Parakeet model, downloaded once into Hugging Face's cache (`~/.cache/huggingface`). |
+| `memos_enabled`, `memos_source`, `memos_folder`, `memos_output_dir`, `memos_append_file`, `memos_cleanup` | | Voice memos; see [Voice memos](../README.md#voice-memos) and the table in [Configuration](../README.md#configuration). |
 
 Logs are in `~/Library/Logs/Dictation`: `dictation.log` has timings and fallback reasons (never your words), and each server has its own log.
 
@@ -116,3 +117,4 @@ None of this has been done. The app isn't sandboxed, so it can't go on the Mac A
 - Apple's on-device model (`FoundationModels` on macOS 26). It compiles with the macOS 26 SDK but hasn't run.
 - Parakeet in the app. The unit tests cover its settings and model lookup, but it hasn't run in the app on a Mac.
 - Claude Haiku. Reading the key from a Keychain item that `security add-generic-password` made may make macOS ask once whether Dictation may use it.
+- Voice memos. The unit tests cover which files are picked up, the record of what's done, splitting the audio at pauses, the paragraphs and the saved file, but the feature hasn't run on a Mac: reading the Voice Memos folder with Full Disk Access, the titles from Voice Memos' database, decoding .qta files, iCloud Drive downloads and the menu are all untried.
