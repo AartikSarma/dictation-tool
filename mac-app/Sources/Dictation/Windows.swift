@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 import DictationCore
 
 extension DictationController {
@@ -251,18 +252,6 @@ struct SettingsView: View {
                     get: { cfg.cleanup }, set: { set("cleanup", $0.rawValue) })) {
                     ForEach(CleanupBackend.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                if cfg.llamaModelPath == nil, let current = cfg.localModel {
-                    Picker("Local model", selection: Binding(
-                        get: { current.spec },
-                        set: { spec in set("llama_model", spec == LocalModel.gemma.spec ? nil : spec) })) {
-                        ForEach(LocalModel.all, id: \.spec) { Text("\($0.title), \($0.size)").tag($0.spec) }
-                    }
-                    .disabled(cfg.cleanup != .llama)
-                    if current == .medgemma {
-                        Text("MedGemma knows medical terms. It's under Google's Health AI Developer Foundations terms, and it's for cleaning up your words, not for medical advice.")
-                            .font(.callout).foregroundColor(.secondary)
-                    }
-                }
                 Toggle("Use text before the cursor (local cleanup only)", isOn: Binding(
                     get: { cfg.cursorContext }, set: { set("cursor_context", $0) }))
                     .disabled(cfg.cleanup == .anthropic)
@@ -270,6 +259,25 @@ struct SettingsView: View {
                     get: { cfg.apiTimeout }, set: { set("api_timeout_seconds", $0) }), in: 1...60, step: 1)
                 if cfg.cleanup == .apple, let why = AppleCleanup.unavailableReason {
                     Text(why).font(.callout).foregroundColor(.orange)
+                }
+            }
+            Section("Cleanup level") {
+                Picker("Default level", selection: Binding(
+                    get: { cfg.cleanupLevel }, set: { set("cleanup_level", $0.rawValue) })) {
+                    ForEach(CleanupLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text("Standard keeps your words and tone. Formal writes complete sentences without "
+                     + "contractions or slang. Casual keeps contractions and short sentences. Every level "
+                     + "removes filler words and false starts. Apps listed below use their own level, and "
+                     + "the menu bar menu can change it for one dictation.")
+                    .font(.callout).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                AppLevelsTable(apps: cfg.appLevels, defaultLevel: cfg.cleanupLevel) { bundleID, level in
+                    controller.setLevel(level, forApp: bundleID)
+                    cfg = controller.config
+                }
+                if cfg.cleanup == .none {
+                    Text("Cleanup is off, so the levels don't apply.").font(.callout).foregroundColor(.orange)
                 }
             }
             if cfg.cleanup == .anthropic {
@@ -292,7 +300,12 @@ struct SettingsView: View {
             Section("Files") {
                 HStack {
                     Button("Edit vocabulary") { StatusMenu.openText(Paths.expand(cfg.vocabularyPath)) }
-                    Button("Edit cleanup prompt") { StatusMenu.openText(Paths.expand(cfg.promptPath)) }
+                    Menu("Edit cleanup prompt") {
+                        ForEach(CleanupLevel.allCases, id: \.self) { level in
+                            Button(level.title) { controller.editPrompt(level) }
+                        }
+                    }
+                    .fixedSize()
                     Button("Open config") { StatusMenu.openText(Paths.configFile) }
                 }
             }
@@ -300,5 +313,120 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .padding(.vertical, 8)
+    }
+}
+
+// MARK: - Per-app levels
+
+/// An app in the per-app table or the Add menu.
+struct AppRow: Identifiable {
+    let id: String // bundle identifier
+    let name: String
+}
+
+/// One row per app with its own cleanup level, and a menu to add one from
+/// the apps that are running or from Applications.
+@MainActor
+struct AppLevelsTable: View {
+    let apps: [String: CleanupLevel]
+    let defaultLevel: CleanupLevel
+    /// Sets an app's level, or removes the app with nil.
+    let setLevel: (String, CleanupLevel?) -> Void
+
+    private var rows: [AppRow] {
+        apps.keys.map { AppRow(id: $0, name: AppInfo.name($0)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    var body: some View {
+        if apps.isEmpty {
+            Text("No apps listed yet, so every app uses the default level.")
+                .font(.callout).foregroundColor(.secondary)
+        }
+        ForEach(rows) { row in
+            HStack {
+                if let icon = AppInfo.icon(row.id) {
+                    Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                }
+                Text(row.name).lineLimit(1)
+                Spacer()
+                Picker(row.name, selection: Binding(
+                    get: { apps[row.id] ?? defaultLevel }, set: { setLevel(row.id, $0) })) {
+                    ForEach(CleanupLevel.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Button {
+                    setLevel(row.id, nil)
+                } label: {
+                    Image(systemName: "minus.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Remove \(row.name); it goes back to the default level")
+            }
+        }
+        Menu("Add an app") {
+            let running = AppInfo.runningApps().filter { apps[$0.id] == nil }
+            if running.isEmpty {
+                Text("No other apps are open")
+            }
+            ForEach(running) { app in
+                Button(app.name) { setLevel(app.id, defaultLevel) }
+            }
+            Divider()
+            Button("Choose from Applications…") {
+                if let id = AppInfo.chooseApp() { setLevel(id, apps[id] ?? defaultLevel) }
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// Names and icons for apps, looked up by bundle identifier.
+@MainActor
+enum AppInfo {
+    static func url(_ bundleID: String) -> URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+    }
+
+    /// The app's name as Finder shows it, or the identifier if it isn't
+    /// installed any more.
+    static func name(_ bundleID: String) -> String {
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+           let name = app.localizedName {
+            return name
+        }
+        guard let url = url(bundleID) else { return bundleID }
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
+    static func icon(_ bundleID: String) -> NSImage? {
+        url(bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) }
+    }
+
+    /// Open apps with windows of their own, other than this one.
+    static func runningApps() -> [AppRow] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app -> AppRow? in
+                guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+                      seen.insert(id).inserted else { return nil }
+                return AppRow(id: id, name: app.localizedName ?? id)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Lets you pick an app in Applications; returns its bundle identifier.
+    static func chooseApp() -> String? {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return Bundle(url: url)?.bundleIdentifier
     }
 }

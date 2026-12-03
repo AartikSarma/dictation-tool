@@ -114,7 +114,7 @@ public struct WhisperClient {
 
 // MARK: - Cleanup
 
-/// One way to clean up a transcript. `system` is prompt.md; `message` holds
+/// One way to clean up a transcript. `system` is the cleanup level's prompt; `message` holds
 /// the hints, the text before the cursor and the transcript.
 public protocol CleanupClient: Sendable {
     /// A short name for the log, such as "local model".

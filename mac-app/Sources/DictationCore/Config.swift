@@ -32,6 +32,34 @@ public enum CleanupBackend: String, CaseIterable {
     public var isLocal: Bool { self != .anthropic }
 }
 
+/// How far the cleanup goes. Every level removes filler words and false
+/// starts and keeps the speaker's meaning; each has its own prompt file.
+public enum CleanupLevel: String, CaseIterable {
+    case standard, formal, casual
+
+    public var title: String {
+        switch self {
+        case .standard: return "Standard"
+        case .formal: return "Formal"
+        case .casual: return "Casual"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .standard: return "Your words and tone, tidied up"
+        case .formal: return "Complete sentences, no contractions or slang"
+        case .casual: return "Contractions kept, short sentences"
+        }
+    }
+
+    /// The prompt the app ships for this level, in its resources and the
+    /// repository root: prompt.md, prompt-formal.md, prompt-casual.md.
+    public var resourceName: String {
+        self == .standard ? "prompt" : "prompt-\(rawValue)"
+    }
+}
+
 /// What turns speech into text. Both answer on transcribe_url with the
 /// same API, so the rest of the pipeline doesn't change.
 public enum Transcriber: String, CaseIterable {
@@ -94,7 +122,16 @@ public struct DictationConfig: Equatable {
     public var effort = "low"
     public var apiTimeout: Double = 5
     public var keychainService = "anthropic-dictation"
+    /// The Standard prompt. Its key predates the levels, so older files and
+    /// edits to prompt.md carry on as Standard.
     public var promptPath = "~/.config/dictation/prompt.md"
+    public var formalPromptPath = "~/.config/dictation/prompt-formal.md"
+    public var casualPromptPath = "~/.config/dictation/prompt-casual.md"
+    /// The level for any app not in `appLevels`.
+    public var cleanupLevel: CleanupLevel = .standard
+    /// Levels for particular apps, by bundle identifier
+    /// ("com.tinyspeck.slackmacgap": casual).
+    public var appLevels: [String: CleanupLevel] = [:]
     public var appleGuardrails = "permissive"
 
     // Used only by the app.
@@ -155,6 +192,14 @@ public struct DictationConfig: Equatable {
         apiTimeout = json.double("api_timeout_seconds") ?? apiTimeout
         keychainService = json["keychain_service"] as? String ?? keychainService
         promptPath = json["prompt_path"] as? String ?? promptPath
+        formalPromptPath = json["prompt_formal_path"] as? String ?? formalPromptPath
+        casualPromptPath = json["prompt_casual_path"] as? String ?? casualPromptPath
+        if let s = json["cleanup_level"] as? String, let l = CleanupLevel(rawValue: s) { cleanupLevel = l }
+        if let apps = json["app_levels"] as? [String: Any] {
+            for (app, value) in apps {
+                if let s = value as? String, let l = CleanupLevel(rawValue: s) { appLevels[app] = l }
+            }
+        }
         appleGuardrails = json["apple_guardrails"] as? String ?? appleGuardrails
         manageServers = json["manage_servers"] as? Bool ?? manageServers
         if let s = json["transcriber"] as? String, let t = Transcriber(rawValue: s) {
@@ -165,7 +210,7 @@ public struct DictationConfig: Equatable {
         parakeetModel = json["parakeet_model"] as? String ?? parakeetModel
         whisperModelPath = json["whisper_model_path"] as? String ?? whisperModelPath
         whisperModelURL = json["whisper_model_url"] as? String ?? whisperModelURL
-        llamaModel = json["llama_model"] as? String ?? llamaModel
+        if let m = json["llama_model"] as? String, !LocalModel.retired.contains(m) { llamaModel = m }
         llamaModelPath = json["llama_model_path"] as? String
     }
 
@@ -180,10 +225,35 @@ public struct DictationConfig: Equatable {
         if !transcriberChosen { transcriber = parakeetReady ? .parakeet : .whisper }
     }
 
-    /// The menu's entry for the local cleanup model, or nil for a model the
-    /// menu doesn't list or a .gguf named by llama_model_path.
+    /// The default local cleanup model, or nil for another llama_model or a
+    /// .gguf named by llama_model_path.
     public var localModel: LocalModel? {
-        llamaModelPath == nil ? LocalModel.all.first { $0.spec == llamaModel } : nil
+        llamaModelPath == nil && llamaModel == LocalModel.gemma.spec ? .gemma : nil
+    }
+
+    /// The prompt file for a level.
+    public func promptPath(for level: CleanupLevel) -> String {
+        switch level {
+        case .standard: return promptPath
+        case .formal: return formalPromptPath
+        case .casual: return casualPromptPath
+        }
+    }
+
+    /// The level a dictation uses: a one-dictation override first, then the
+    /// app it's typed into, then the default.
+    public func level(forApp bundleID: String?, override: CleanupLevel? = nil) -> CleanupLevel {
+        if let override { return override }
+        if let bundleID, let l = appLevels[bundleID] { return l }
+        return cleanupLevel
+    }
+
+    /// `appLevels` as config.json stores it, with one app set to a level, or
+    /// removed with nil.
+    public func appLevelsJSON(setting bundleID: String, to level: CleanupLevel?) -> [String: String] {
+        var apps = appLevels
+        apps[bundleID] = level
+        return apps.mapValues(\.rawValue)
     }
 
     /// Does the cleanup need llama-server running?

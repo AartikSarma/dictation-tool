@@ -102,24 +102,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 c.set("cleanup", backend.rawValue)
             })
         }
-        // Which model the local backend runs. Hidden when llama_model_path
-        // points at a file of your own.
-        if cfg.llamaModelPath == nil {
-            cleanup.addItem(.separator())
-            cleanup.addItem(ActionItem("Local model", enabled: false) {})
-            for model in LocalModel.all {
-                cleanup.addItem(ActionItem("\(model.title), \(model.size)", checked: cfg.localModel == model) {
-                    c.set("llama_model", model == .gemma ? nil : model.spec)
-                })
-            }
-            if cfg.localModel == nil {
-                cleanup.addItem(ActionItem(cfg.llamaModel, checked: true, enabled: false) {})
-            }
-        }
         cleanup.autoenablesItems = false
         let cleanupItem = NSMenuItem(title: "Cleanup", action: nil, keyEquivalent: "")
         cleanupItem.submenu = cleanup
         menu.addItem(cleanupItem)
+        menu.addItem(levelItem(c, cfg))
 
         let hotkeys = NSMenu()
         for key in HotkeyModifier.allCases {
@@ -143,11 +130,64 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(ActionItem("Settings…") { c.showSettings() })
         menu.addItem(ActionItem("Set up…") { c.showSetup() })
         menu.addItem(ActionItem("Edit vocabulary") { Self.openText(Paths.expand(cfg.vocabularyPath)) })
-        menu.addItem(ActionItem("Edit cleanup prompt") { Self.openText(Paths.expand(cfg.promptPath)) })
+        let prompts = NSMenu()
+        for level in CleanupLevel.allCases {
+            prompts.addItem(ActionItem(level.title) { c.editPrompt(level) })
+        }
+        let promptsItem = NSMenuItem(title: "Edit cleanup prompt", action: nil, keyEquivalent: "")
+        promptsItem.submenu = prompts
+        menu.addItem(promptsItem)
         menu.addItem(ActionItem("Open config") { Self.openText(Paths.configFile) })
         menu.addItem(ActionItem("Open logs") { NSWorkspace.shared.open(Paths.logsDir) })
         menu.addItem(.separator())
         menu.addItem(ActionItem("Quit Dictation") { NSApp.terminate(nil) })
+    }
+
+    /// "Cleanup level: Casual in Slack": the level the next dictation into
+    /// the app in front would use. Its submenu sets a level for the next
+    /// dictation only, or for that app from now on.
+    private func levelItem(_ c: DictationController, _ cfg: DictationConfig) -> NSMenuItem {
+        let app = c.frontApp
+        let appID = app?.bundleIdentifier
+        let appName = app?.localizedName ?? "this app"
+        let level = c.nextLevel
+        var title = "Cleanup level: \(level.title)"
+        if c.levelOverride != nil {
+            title += " (next dictation)"
+        } else if let appID {
+            title += " in \(appName)"
+            if cfg.appLevels[appID] == nil { title += " (default)" }
+        }
+
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        if cfg.cleanup == .none {
+            sub.addItem(ActionItem("Cleanup is off, so levels don't apply", enabled: false) {})
+            sub.addItem(.separator())
+        }
+        sub.addItem(ActionItem("Next dictation only", enabled: false) {})
+        for l in CleanupLevel.allCases {
+            sub.addItem(ActionItem(l.title, checked: c.levelOverride == l) {
+                c.levelOverride = c.levelOverride == l ? nil : l
+            })
+        }
+        if let appID {
+            sub.addItem(.separator())
+            sub.addItem(ActionItem("Always in \(appName)", enabled: false) {})
+            let current = cfg.appLevels[appID]
+            sub.addItem(ActionItem("Default (\(cfg.cleanupLevel.title))", checked: current == nil) {
+                c.setLevel(nil, forApp: appID)
+            })
+            for l in CleanupLevel.allCases {
+                sub.addItem(ActionItem(l.title, checked: current == l) { c.setLevel(l, forApp: appID) })
+            }
+        }
+        sub.addItem(.separator())
+        sub.addItem(ActionItem("Default level and other apps…") { c.showSettings() })
+
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = sub
+        return item
     }
 
     /// Opens a text file in TextEdit (or your default text editor),

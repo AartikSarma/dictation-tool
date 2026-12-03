@@ -47,9 +47,9 @@ public struct HFModel: Equatable {
     }
 }
 
-/// The local cleanup models the menu offers, in llama-server's -hf form.
-/// Any other llama_model in config.json still works; the menu just doesn't
-/// list it.
+/// The local cleanup model the app downloads by default, in llama-server's
+/// -hf form. Any other llama_model in config.json still works; the app
+/// just doesn't know its size.
 public struct LocalModel: Equatable {
     public var title: String
     public var spec: String
@@ -59,12 +59,11 @@ public struct LocalModel: Equatable {
     public static let gemma = LocalModel(title: "Gemma 4 E4B",
                                          spec: "bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M",
                                          size: "about 5.4 GB")
-    /// Google's MedGemma 1.5 4B, a Gemma 3 model trained further on medical
-    /// text. Only its text side is used here, so no vision projector.
-    public static let medgemma = LocalModel(title: "MedGemma 1.5 4B (medical)",
-                                            spec: "unsloth/medgemma-1.5-4b-it-GGUF:Q4_K_M",
-                                            size: "about 2.5 GB")
-    public static let all = [gemma, medgemma]
+
+    /// Models the menu used to offer and no longer does. A config.json that
+    /// still names one goes back to Gemma. MedGemma 1.5 4B was removed after
+    /// it pasted duplicate copies of the text.
+    public static let retired: Set<String> = ["unsloth/medgemma-1.5-4b-it-GGUF:Q4_K_M"]
 }
 
 public enum ModelFiles {

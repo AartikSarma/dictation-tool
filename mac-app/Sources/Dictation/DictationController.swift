@@ -26,6 +26,8 @@ final class DictationController {
     private var spaceBefore = false
     private var target = FocusTarget()
     private var lastPaste: LastPaste?
+    /// The cleanup level for this dictation, chosen when recording starts.
+    private var level: CleanupLevel = .standard
     private var setupWindow: NSWindow?
     private var settingsWindow: NSWindow?
 
@@ -56,19 +58,31 @@ final class DictationController {
     // MARK: Starting up
 
     func start() {
+        forgetRetiredModel()
         installDefaultFiles()
         reloadConfig()
         bindHotkey()
         Task { await servers.startAll() }
     }
 
-    /// Puts prompt.md and a starter vocabulary in ~/.config/dictation unless
-    /// they're already there, so your edits are never overwritten.
+    /// Puts the three cleanup prompts and a starter vocabulary in
+    /// ~/.config/dictation unless they're already there, so your edits are
+    /// never overwritten.
     private func installDefaultFiles() {
-        ConfigStore.installIfMissing(from: Bundle.main.url(forResource: "prompt", withExtension: "md"),
-                                     to: Paths.expand(config.promptPath))
+        for level in CleanupLevel.allCases {
+            ConfigStore.installIfMissing(from: Bundle.main.url(forResource: level.resourceName, withExtension: "md"),
+                                         to: Paths.expand(config.promptPath(for: level)))
+        }
         ConfigStore.installIfMissing(from: Bundle.main.url(forResource: "vocabulary.example", withExtension: "txt"),
                                      to: Paths.expand(config.vocabularyPath))
+    }
+
+    /// A config.json that still names a model the app no longer offers
+    /// (MedGemma) already loads as Gemma; this takes the key out too.
+    private func forgetRetiredModel() {
+        guard let name = store.readJSON()["llama_model"] as? String, LocalModel.retired.contains(name) else { return }
+        try? store.set("llama_model", nil)
+        Log.info("\(name) is no longer offered; using \(LocalModel.gemma.title)")
     }
 
     /// The hotkey needs Accessibility permission; until it's granted, check
@@ -135,11 +149,37 @@ final class DictationController {
         reloadConfig()
         if key == "cleanup" && config.needsLlama { Task { await servers.start(.llama) } }
         if key == "transcriber" { Task { await servers.restartTranscriber() } }
-        if key == "llama_model" {
-            // Another local cleanup model: load it, or download it first.
-            if config.needsLlama { Task { await servers.restart(.llama) } }
-            if models.llama != .present { showSetup() }
-        }
+    }
+
+    // MARK: Cleanup levels
+
+    /// A level for the next dictation only, chosen from the menu; nil to use
+    /// the app's level.
+    var levelOverride: CleanupLevel? { didSet { menu?.refresh() } }
+
+    /// The app in front, unless it's Dictation itself (its Settings window).
+    var frontApp: NSRunningApplication? {
+        let app = NSWorkspace.shared.frontmostApplication
+        return app?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : app
+    }
+
+    /// The level the next dictation into the app in front would use.
+    var nextLevel: CleanupLevel {
+        config.level(forApp: frontApp?.bundleIdentifier, override: levelOverride)
+    }
+
+    /// Opens a level's prompt for editing, putting the app's copy in place
+    /// first if the file is missing.
+    func editPrompt(_ level: CleanupLevel) {
+        let url = Paths.expand(config.promptPath(for: level))
+        ConfigStore.installIfMissing(from: Bundle.main.url(forResource: level.resourceName, withExtension: "md"),
+                                     to: url)
+        StatusMenu.openText(url)
+    }
+
+    /// Always use `level` in one app, or the default again with nil.
+    func setLevel(_ level: CleanupLevel?, forApp bundleID: String) {
+        set("app_levels", config.appLevelsJSON(setting: bundleID, to: level))
     }
 
     // MARK: Pause and login
@@ -190,6 +230,7 @@ final class DictationController {
         }
         recorder = rec
         startedAt = Date()
+        level = nextLevel
         state = .recording
         overlay.recording()
         if config.sounds { NSSound(named: "Tink")?.play() }
@@ -212,23 +253,29 @@ final class DictationController {
         }
         state = .processing
         overlay.working()
+        if levelOverride != nil {
+            Log.info("cleanup level \(level.rawValue) for this dictation only")
+            levelOverride = nil
+        }
         let wav = WAV.encode(samples: samples)
         let inputs = makeInputs()
         var pipeline = DictationPipeline(whisper: WhisperClient(url: config.transcribeURL))
         pipeline.log = { Log.info($0) }
         let runner = pipeline
         let releasedAt = Date()
+        let levelName = level.rawValue
         Task {
             let outcome = await runner.run(wav: wav, inputs: inputs)
             self.handle(outcome)
-            Log.info(String(format: "%.2fs from release to done", Date().timeIntervalSince(releasedAt)))
+            Log.info(String(format: "%.2fs from release to done (%@ level)",
+                            Date().timeIntervalSince(releasedAt), levelName))
         }
     }
 
     private func makeInputs() -> DictationInputs {
         let vocabText = try? String(contentsOf: Paths.expand(config.vocabularyPath), encoding: .utf8)
         let vocabulary = Vocabulary(fileText: vocabText, extra: config.vocabulary)
-        let prompt = try? String(contentsOf: Paths.expand(config.promptPath), encoding: .utf8)
+        let prompt = try? String(contentsOf: Paths.expand(config.promptPath(for: level)), encoding: .utf8)
         var cleaner: CleanupClient?
         var unavailable: String?
         switch config.cleanup {

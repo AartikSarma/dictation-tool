@@ -12,10 +12,10 @@ An open-source wrapper for dictation models that can be configured to run entire
 - [Install](#install)
 - [Using it](#using-it)
 - [Configuration](#configuration)
+- [Cleanup levels](#cleanup-levels)
 - [Choosing a cleanup backend](#choosing-a-cleanup-backend)
   - [Alternative: Apple's on-device model](#alternative-apples-on-device-model)
   - [Alternative: Claude Haiku](#alternative-claude-haiku)
-  - [MedGemma for medical dictation](#medgemma-for-medical-dictation)
   - [Setting up Parakeet](#setting-up-parakeet)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
@@ -38,7 +38,7 @@ release           ─► 1. clip ─► Parakeet, or whisper-server, on 127.0.0.
 
 - **Parakeet** is NVIDIA's English speech recognition model, run through Apple's MLX. Once you've [set it up](#setting-up-parakeet), it's the default: it's fast and accurate for English.
 - **whisper.cpp** runs OpenAI's Whisper speech recognition model, which the app uses until Parakeet is set up, and whenever you choose it. It's built into the app, handles other languages and takes your word list as a hint. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
-- **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google (or [MedGemma](#medgemma-for-medical-dictation), its medical version), which fixes punctuation, removes filler words and applies your word list. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
+- **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google, which fixes punctuation, removes filler words and applies your word list, at the [level](#cleanup-levels) you choose for each app. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
 - whisper-server and llama-server are built into the app; Parakeet runs under a Python you install once. The app starts the servers when it opens and stops them when you quit.
 - **Accessibility permission** is the macOS setting (System Settings › Privacy & Security › Accessibility) that lets the app see a held key and paste into other apps. The app needs it, along with the microphone permission.
 
@@ -46,7 +46,8 @@ release           ─► 1. clip ─► Parakeet, or whisper-server, on 127.0.0.
 |---|---|
 | [`mac-app/`](mac-app) | The app's Swift source, tests and build scripts. Its [README](mac-app/README.md) covers building by hand, prebuilt downloads and signing. |
 | `install-app.sh` | Builds the app and installs it in Applications |
-| `prompt.md` | The cleanup instructions every backend follows. Edit your copy freely. |
+| `prompt.md` | The Standard cleanup instructions every backend follows. Edit your copy freely. |
+| `prompt-formal.md`, `prompt-casual.md` | The Formal and Casual levels' instructions (see [Cleanup levels](#cleanup-levels)) |
 | `vocabulary.example.txt` | A starter word list; the app copies it to `~/.config/dictation/vocabulary.txt` |
 | `parakeet_server.py` | The Parakeet transcription server, shipped inside the app |
 | `tests/` | Tests for the installer and the Parakeet server that run on any Unix box |
@@ -73,7 +74,7 @@ macOS doesn't warn about an app your own Mac built. If you'd rather not build it
 
 - **Hold Right Option** to talk; release to paste. Presses under 0.3 s are ignored.
 - **The menu bar microphone** is an outline when idle, solid red while recording and solid amber while it transcribes and cleans up. It fades while dictation is paused.
-- **Its menu** switches the transcription model, the cleanup backend, the hotkey, sounds and the overlay. A choice is written to `config.json` straight away and takes effect at once. Apple's model is greyed out where it can't run.
+- **Its menu** switches the transcription model, the cleanup backend, the [cleanup level](#cleanup-levels), the hotkey, sounds and the overlay. A choice is written to `config.json` straight away and takes effect at once. Apple's model is greyed out where it can't run.
 - **Servers.** The top of the menu says whether the background servers are running, stopped, or half up (for example "cleanup model stopped"). **Stop servers** shuts down the transcription server and the cleanup model and frees their memory (about 8 GB with Gemma 4 E4B) until you choose **Start servers** or reopen the app. While they're stopped, pressing the hotkey just flashes "Servers stopped".
 - **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across restarts. The servers keep running; stop them too if you want the memory back.
 - **Launch at login** starts the app, and with it dictation, when you log in.
@@ -104,7 +105,10 @@ The microphone menu covers the common settings, and **Settings…** in the menu 
 | `vocabulary` | none | Optional comma-separated terms, added after the file's |
 | `cleanup` | `"llama"` | `"llama"` (local llama-server), `"apple"` (Apple's on-device model), `"anthropic"` (Claude) or `"none"` (raw transcript) |
 | `api_timeout_seconds` | 5 | After this, the raw transcript is pasted. Applies to every backend. |
-| `prompt_path` | `~/.config/dictation/prompt.md` | Your cleanup instructions |
+| `prompt_path` | `~/.config/dictation/prompt.md` | Your Standard cleanup instructions |
+| `prompt_formal_path` / `prompt_casual_path` | `~/.config/dictation/prompt-formal.md` / `prompt-casual.md` | The Formal and Casual instructions |
+| `cleanup_level` | `"standard"` | The level for apps not in `app_levels`: `"standard"`, `"formal"` or `"casual"` |
+| `app_levels` | none | Levels for particular apps by bundle identifier, such as `{"com.tinyspeck.slackmacgap": "casual"}`. Settings fills this in for you |
 | `llama_url` | `http://127.0.0.1:8179/v1/chat/completions` | llama-server's address |
 | `apple_guardrails` | `"permissive"` | `"permissive"` uses Apple's guardrails for text transformation; `"default"` uses the stricter standard ones |
 | `claude_model` | `claude-haiku-5-5` | `claude-sonnet-5-5` also works (slower, better at hard cleanups) |
@@ -115,25 +119,40 @@ The settings for the models and the servers themselves (`llama_model`, `whisper_
 
 **Vocabulary.** `~/.config/dictation/vocabulary.txt` holds the names, acronyms and jargon you say often, one per line; **Edit vocabulary** in the menu opens it. Lines starting with `#` are comments. A line such as `cliff -> CLIF` says Whisper tends to write the first when you mean the second. The terms go to Whisper as a prompt, in file order, until `whisper_prompt_chars` is reached, so put the ones Whisper gets wrong at the top. Every term, and each `->` correction, also goes to the cleanup model as spelling hints, and it fixes a misheard word only when the context fits. The file sits in `~/.config/dictation`, outside the repo, and `vocabulary.txt` is in `.gitignore` too, so your list never ends up on GitHub. Changes take effect on the next dictation.
 
-The default prompt fixes punctuation, joins sentences that a pause split with a stray period, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `~/.config/dictation/prompt.md` (**Edit cleanup prompt** in the menu) to change any of that; every backend gets it as its instructions.
+The default prompt fixes punctuation, joins sentences that a pause split with a stray period, removes filler words and false starts, keeps only the corrected version when you correct yourself, handles "new line" and "new paragraph", and refuses to answer questions in the dictation. Edit `~/.config/dictation/prompt.md` (**Edit cleanup prompt › Standard** in the menu) to change any of that; every backend gets it as its instructions. The Formal and Casual levels have their own prompts (see [Cleanup levels](#cleanup-levels)).
 
 **Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, the app strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript.
 
 **Speed.** On Apple silicon, a 4B model at 4 bits should write roughly 40 to 100 words a second depending on the chip, so a typical paragraph adds about a second. The system prompt is cached between calls. Long dictations take longer: a minute or more of speech may pass 5 seconds and paste the raw transcript, so raise `api_timeout_seconds` if you dictate long passages. `~/Library/Logs/Dictation/dictation.log` (**Open logs** in the menu) shows whether transcription or cleanup is slow. For transcription, Parakeet is usually faster than Whisper.
 
-**Trying another model.** **Cleanup › Local model** in the menu switches between Gemma 4 E4B and MedGemma, and downloads the one you pick if it isn't there yet. For any other model, set `llama_model` in `config.json` to its name, then choose **Set up…** in the menu to download it once. Names to try:
+**Trying another model.** Set `llama_model` in `config.json` to its name, then choose **Set up…** in the menu to download it once. Names to try:
 
 - `unsloth/gemma-4-E2B-it-GGUF:Q4_K_M`: Gemma 4 E2B, about 3 GB.
 - `unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M`: Qwen3 4B, about 2.5 GB.
 
 Each download stays in `~/.dictation/models/llama` until you delete it.
 
+## Cleanup levels
+
+Every level removes filler words, stutters and false starts, keeps only your correction when you correct yourself, and keeps your meaning. They differ in how much they change your wording:
+
+| Level | What it does | Good for |
+|---|---|---|
+| Standard (default) | Your words and tone, with punctuation fixed | Most writing |
+| Formal | Complete sentences; writes out contractions and replaces slang with plain standard English | Grant text, email to people you don't know |
+| Casual | Keeps contractions and your informal words; splits long run-on sentences | Slack, texts |
+
+**Per app.** **Settings… › Cleanup level** sets the default level and keeps a table of apps with their own level. **Add an app** lists the apps that are open, or **Choose from Applications…** picks any other. Apps not in the table use the default.
+
+**From the menu.** The menu bar menu shows the level the app in front will get, such as **Cleanup level: Casual in Slack**. Its submenu sets a level for the **next dictation only** (it goes back to the app's level afterwards) or **always** for that app.
+
+**Your own wording.** Each level is a plain text prompt in `~/.config/dictation` (`prompt.md`, `prompt-formal.md`, `prompt-casual.md`), opened from **Edit cleanup prompt** in the menu. Edit them freely; the app never overwrites them, and changes take effect on the next dictation. The levels work with every cleanup backend; with cleanup off, you get the raw transcript whatever the level. The Formal and Casual prompts are new and haven't yet been tried against a model on a Mac.
+
 ## Choosing a cleanup backend
 
 | Backend | Extra RAM while idle | Download | Privacy | Notes |
 |---|---|---|---|---|
 | Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
-| MedGemma 1.5 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Knows medical terms. Google's terms apply; see [below](#medgemma-for-medical-dictation). Not yet tested on a Mac. |
 | Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
 | Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
 | Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
@@ -175,14 +194,6 @@ It prompts for the key, so the key never lands in your shell history. To replace
 **Speed.** Thinking is switched off for Haiku (and set to `between_tools` for Sonnet 5.5, which can't switch it off). A slow call usually means the network.
 
 **Privacy.** The key is read from the Keychain for each call and never written to a file or the logs. The text before the cursor is never sent. API traffic falls under Anthropic's commercial terms, not consumer terms; check your organization's data-retention settings in the Console if that matters for what you dictate.
-
-## MedGemma for medical dictation
-
-MedGemma is Google's version of Gemma trained further on medical text, so it may know drug names, abbreviations and clinical phrasing better. Here it only cleans up your words, with the same prompt as Gemma, which tells it never to add comments, advice or corrections. It isn't a medical device and gives no medical advice.
-
-Choose **Cleanup › Local model › MedGemma 1.5 4B** in the menu bar menu (or **Local model** in Settings). The first time, the setup window downloads it (about 2.5 GB, `unsloth/medgemma-1.5-4b-it-GGUF`, a 4-bit copy of `google/medgemma-1.5-4b-it`). Gemma stays on disk, so you can switch back.
-
-Google publishes MedGemma under its [Health AI Developer Foundations terms](https://developers.google.com/health-ai-developer-foundations/terms), not the Gemma license. The copy the app downloads needs no Hugging Face account, but using it means accepting those terms; read them first, especially for clinical use. It hasn't been tested on a Mac in this app yet. If it adds words you didn't say, switch back to Gemma.
 
 ## Setting up Parakeet
 

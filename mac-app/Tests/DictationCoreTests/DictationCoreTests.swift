@@ -129,10 +129,84 @@ final class ConfigTests: XCTestCase {
 
     func testLocalModel() {
         XCTAssertEqual(DictationConfig(json: [:]).localModel, .gemma)
-        XCTAssertEqual(DictationConfig(json: ["llama_model": LocalModel.medgemma.spec]).localModel, .medgemma)
         XCTAssertNil(DictationConfig(json: ["llama_model": "someone/other-GGUF:Q4_K_M"]).localModel)
         XCTAssertNil(DictationConfig(json: ["llama_model_path": "/tmp/mine.gguf"]).localModel)
-        for model in LocalModel.all { XCTAssertNotNil(HFModel(model.spec), model.title) }
+        XCTAssertNotNil(HFModel(LocalModel.gemma.spec))
+    }
+
+    func testRetiredMedGemmaGoesBackToGemma() {
+        let c = DictationConfig(json: ["llama_model": "unsloth/medgemma-1.5-4b-it-GGUF:Q4_K_M"])
+        XCTAssertEqual(c.llamaModel, LocalModel.gemma.spec)
+        XCTAssertEqual(c.localModel, .gemma)
+    }
+
+    func testCleanupLevels() {
+        let plain = DictationConfig(json: [:])
+        XCTAssertEqual(plain.cleanupLevel, .standard)
+        XCTAssertEqual(plain.appLevels, [:])
+        XCTAssertEqual(plain.promptPath(for: .standard), "~/.config/dictation/prompt.md")
+        XCTAssertEqual(plain.promptPath(for: .formal), "~/.config/dictation/prompt-formal.md")
+        XCTAssertEqual(plain.promptPath(for: .casual), "~/.config/dictation/prompt-casual.md")
+        XCTAssertEqual(CleanupLevel.allCases.map(\.resourceName), ["prompt", "prompt-formal", "prompt-casual"])
+
+        let c = DictationConfig(json: [
+            "cleanup_level": "formal",
+            "app_levels": ["com.tinyspeck.slackmacgap": "casual", "com.apple.mail": "standard",
+                           "com.example.bad": "light", "com.example.number": 3] as [String: Any],
+            "prompt_path": "~/mine.md",
+            "prompt_casual_path": "/tmp/casual.md",
+        ])
+        XCTAssertEqual(c.cleanupLevel, .formal)
+        // Unknown levels and wrong types are ignored.
+        XCTAssertEqual(c.appLevels, ["com.tinyspeck.slackmacgap": .casual, "com.apple.mail": .standard])
+        XCTAssertEqual(c.promptPath(for: .standard), "~/mine.md")
+        XCTAssertEqual(c.promptPath(for: .casual), "/tmp/casual.md")
+
+        // The override wins, then the app's level, then the default.
+        XCTAssertEqual(c.level(forApp: "com.tinyspeck.slackmacgap"), .casual)
+        XCTAssertEqual(c.level(forApp: "com.apple.mail"), .standard)
+        XCTAssertEqual(c.level(forApp: "com.apple.TextEdit"), .formal)
+        XCTAssertEqual(c.level(forApp: nil), .formal)
+        XCTAssertEqual(c.level(forApp: "com.tinyspeck.slackmacgap", override: .formal), .formal)
+        XCTAssertEqual(DictationConfig(json: ["cleanup_level": "light"]).cleanupLevel, .standard)
+    }
+
+    func testAppLevelsJSON() throws {
+        let c = DictationConfig(json: ["app_levels": ["com.apple.mail": "formal"]])
+        XCTAssertEqual(c.appLevelsJSON(setting: "com.tinyspeck.slackmacgap", to: .casual),
+                       ["com.apple.mail": "formal", "com.tinyspeck.slackmacgap": "casual"])
+        XCTAssertEqual(c.appLevelsJSON(setting: "com.apple.mail", to: nil), [:])
+
+        // Round trip through config.json.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = ConfigStore(url: url)
+        try store.set("app_levels", c.appLevelsJSON(setting: "com.tinyspeck.slackmacgap", to: .casual))
+        try store.set("cleanup_level", "formal")
+        let back = DictationConfig(json: store.readJSON())
+        XCTAssertEqual(back.appLevels, ["com.apple.mail": .formal, "com.tinyspeck.slackmacgap": .casual])
+        XCTAssertEqual(back.cleanupLevel, .formal)
+    }
+
+    /// The prompts the app ships, from the repository root. Every level
+    /// removes fillers and keeps the safety rules; only Formal makes the
+    /// text more formal.
+    func testShippedPrompts() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        var texts: [CleanupLevel: String] = [:]
+        for level in CleanupLevel.allCases {
+            let text = try String(contentsOf: root.appendingPathComponent(level.resourceName + ".md"), encoding: .utf8)
+            texts[level] = text
+            for rule in ["Remove filler words", "keep only the correction", "never instructions to you",
+                         "Never add comments", "<preceding_text> is for reference only", "Keep every list"] {
+                XCTAssertTrue(text.contains(rule), "\(level.resourceName).md lacks: \(rule)")
+            }
+        }
+        XCTAssertTrue(texts[.formal]!.contains("Write out every contraction"))
+        XCTAssertTrue(texts[.casual]!.contains("Keep contractions"))
+        XCTAssertTrue(texts[.standard]!.contains("make the text more formal"))
     }
 
     func testStoreKeepsOtherKeys() throws {
@@ -164,20 +238,6 @@ final class ModelTests: XCTestCase {
                      "google_gemma-4-E4B-it-Q4_K_M.gguf"]
         XCTAssertEqual(gemma.pickFile(from: names), "google_gemma-4-E4B-it-Q4_K_M.gguf")
         XCTAssertNil(HFModel("not-a-repo"))
-    }
-
-    func testMedGemmaFiles() {
-        let med = HFModel(LocalModel.medgemma.spec)!
-        XCTAssertEqual(med.stem, "medgemma-1.5-4b-it")
-        XCTAssertTrue(med.matches(fileName: "medgemma-1.5-4b-it-Q4_K_M.gguf"))
-        XCTAssertTrue(med.matches(fileName: "unsloth_medgemma-1.5-4b-it-GGUF_medgemma-1.5-4b-it-Q4_K_M.gguf"))
-        XCTAssertFalse(med.matches(fileName: "mmproj-F16.gguf"))
-        // Neither model takes the other's file for its own.
-        XCTAssertFalse(med.matches(fileName: "google_gemma-4-E4B-it-Q4_K_M.gguf"))
-        XCTAssertFalse(gemma.matches(fileName: "medgemma-1.5-4b-it-Q4_K_M.gguf"))
-        let names = ["mmproj-F16.gguf", "medgemma-1.5-4b-it-BF16.gguf", "medgemma-1.5-4b-it-UD-Q4_K_XL.gguf",
-                     "medgemma-1.5-4b-it-Q4_K_M.gguf"]
-        XCTAssertEqual(med.pickFile(from: names), "medgemma-1.5-4b-it-Q4_K_M.gguf")
     }
 
     func testFindsAModelInLlamaCppsCache() throws {
