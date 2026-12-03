@@ -17,7 +17,7 @@ tools="$work/tools"
 mkdir -p "$stubs" "$tools" "$H" "$A"
 # Only these real programs are on the PATH, so a cmake on this machine
 # doesn't hide the install step.
-for t in bash cat chmod cp dirname grep id ln mkdir rm; do ln -s "$(PATH=/usr/bin:/bin command -v "$t")" "$tools/$t"; done
+for t in bash cat chmod cp dirname grep id ln mkdir mktemp rm; do ln -s "$(PATH=/usr/bin:/bin command -v "$t")" "$tools/$t"; done
 pass=0 fail=0
 
 check() { # description, test command...
@@ -99,15 +99,40 @@ check "running app: says to quit it" grep -q "Quit it from its menu bar icon" <<
 check "running app: left in place" grep -qx old "$A/Dictation.app/Contents/version"
 rm "$stubs/app_running"
 
-# --- Alongside the Hammerspoon version --------------------------------------------------
-mkdir -p "$H/.hammerspoon"
-printf 'hs.alert("hi")\ndictation = require("dictation").start()\n' > "$H/.hammerspoon/init.lua"
+# --- The older Hammerspoon version -------------------------------------------------------
+old_setup() { # puts the Hammerspoon version's files in the throwaway home
+  mkdir -p "$H/.hammerspoon" "$H/.dictation/models" "$H/.config/dictation" "$H/Library/LaunchAgents"
+  printf 'hs.alert("hi")\ndictation = require("dictation").start()\n' > "$H/.hammerspoon/init.lua"
+  touch "$H/.hammerspoon/dictation.lua" "$H/.hammerspoon/dictation_ui.lua" "$H/.dictation/dictate.sh" \
+    "$H/.dictation/models/ggml-large-v3-turbo.bin" "$H/.config/dictation/config.json" \
+    "$H/Library/LaunchAgents/com.dictation.whisper-server.plist" \
+    "$H/Library/LaunchAgents/com.dictation.llama-server.plist"
+}
+
+old_setup
 cp "$H/.hammerspoon/init.lua" "$work/init.before"
 reset; run
-check "with Hammerspoon: still installs" test "$code" = 0
+check "with Hammerspoon, no terminal: still installs" test "$code" = 0
 check "with Hammerspoon: warns" grep -q "Hammerspoon version is set up" <<<"$out"
-check "with Hammerspoon: points to uninstall.sh" grep -q "uninstall.sh" <<<"$out"
-check "with Hammerspoon: init.lua untouched" cmp -s "$H/.hammerspoon/init.lua" "$work/init.before"
+check "with Hammerspoon, no terminal: says how to remove it" grep -q "again in Terminal to remove it" <<<"$out"
+check "with Hammerspoon, no terminal: init.lua untouched" cmp -s "$H/.hammerspoon/init.lua" "$work/init.before"
+check "with Hammerspoon, no terminal: servers left running" sh -c '! grep -q "^launchctl bootout" "$1"' _ "$stubs/calls.log"
+check "never mentions uninstall.sh" lacks "uninstall.sh"
+
+reset; run REMOVE_HAMMERSPOON=1
+check "removing Hammerspoon version: succeeds" test "$code" = 0
+[ "$code" = 0 ] || echo "$out"
+check "removing: stops the servers" grep -q "^launchctl bootout gui/.*/com.dictation.llama-server" <(calls)
+check "removing: deletes the launchd agents" test ! -e "$H/Library/LaunchAgents/com.dictation.whisper-server.plist"
+check "removing: deletes the Lua and shell files" sh -c '[ ! -e "$1/.hammerspoon/dictation.lua" ] && [ ! -e "$1/.dictation/dictate.sh" ]' _ "$H"
+check "removing: drops only the dictation line from init.lua" grep -qx 'hs.alert("hi")' "$H/.hammerspoon/init.lua"
+check "removing: no dictation line left" sh -c '! grep -q "require(\"dictation\")" "$1"' _ "$H/.hammerspoon/init.lua"
+check "removing: keeps the models" test -e "$H/.dictation/models/ggml-large-v3-turbo.bin"
+check "removing: keeps the settings" test -e "$H/.config/dictation/config.json"
+check "removing: still opens the app" grep -q "^open $A/Dictation.app" <(calls)
+
+reset; run
+check "after removal: no Hammerspoon warning" lacks "Hammerspoon version"
 
 if command -v shellcheck >/dev/null; then
   check "shellcheck install-app.sh" shellcheck "$root/install-app.sh"

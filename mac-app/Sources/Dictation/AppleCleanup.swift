@@ -5,7 +5,7 @@ import FoundationModels
 #endif
 
 /// Apple's on-device model through the Foundation Models framework, called
-/// in-process (the Hammerspoon version needed a separate helper). Needs
+/// in-process. Needs
 /// macOS 26 on Apple silicon with Apple Intelligence on, and an SDK that has
 /// the framework when building. Not yet tested on a real Mac.
 enum AppleCleanup {

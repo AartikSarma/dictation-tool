@@ -2,8 +2,8 @@
 """Optional Parakeet transcription server for dictation.
 
 Speaks the same API as whisper.cpp's whisper-server (POST /inference with a
-multipart "file" field, JSON reply {"text": ...}), so dictate.sh works
-unchanged. It loads the model once and keeps it in memory, listens on
+multipart "file" field, JSON reply {"text": ...}), so the app can use
+either one. It loads the model once and keeps it in memory, listens on
 127.0.0.1 only, and handles one clip at a time.
 
 Needs: pip install parakeet-mlx (which also needs `brew install ffmpeg`).

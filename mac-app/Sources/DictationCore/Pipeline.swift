@@ -46,7 +46,7 @@ public struct DictationInputs {
 }
 
 /// Transcribes a clip and cleans it up, falling back to the raw transcript
-/// whenever the cleanup fails, times out or drifts. Same steps as dictate.sh.
+/// whenever the cleanup fails, times out or drifts.
 public struct DictationPipeline {
     public typealias Transcribe = (_ wav: Data, _ language: String, _ prompt: String) async throws -> String
 

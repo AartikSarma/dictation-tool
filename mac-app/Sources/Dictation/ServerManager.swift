@@ -7,8 +7,8 @@ import DictationCore
 /// Contents/Helpers; without them it falls back to Homebrew's copies.
 /// Parakeet runs under the Python you installed parakeet-mlx into.
 ///
-/// If something already answers on a server's port (for example the
-/// launchd agents from install.sh), the app uses it and leaves it alone.
+/// If something already answers on a server's port (for example a server
+/// you started yourself), the app uses it and leaves it alone.
 @MainActor
 final class ServerManager: ObservableObject {
     /// The two jobs. `.whisper` is the transcription server, whichever

@@ -3,8 +3,9 @@
 #
 # Safe to re-run: after `git pull`, run it again to update. It installs
 # CMake with Homebrew if it's missing, but nothing else. It asks before
-# replacing an app that's already installed, and it doesn't touch the
-# Hammerspoon version if you have it.
+# replacing an app that's already installed. If the older Hammerspoon
+# version of this tool is set up, it offers to remove it, keeping your
+# models and settings.
 #
 # Usage: ./install-app.sh
 set -euo pipefail
@@ -81,14 +82,52 @@ fi
 ditto "$built" "$dest"
 note "installed $dest"
 
-# --- 4. The Hammerspoon version -------------------------------------------------
-if grep -qs 'require("dictation")' "$HOME/.hammerspoon/init.lua" ||
-  launchctl print "$gui/com.dictation.whisper-server" >/dev/null 2>&1 ||
-  launchctl print "$gui/com.dictation.llama-server" >/dev/null 2>&1; then
-  say "The Hammerspoon version is set up too"
-  note "Both would react to the hotkey and paste twice. To keep only the app, run"
-  note "./uninstall.sh, which stops the Hammerspoon version and keeps your models and settings."
-  note "Until then, the app uses the servers that version runs."
+# --- 4. The older Hammerspoon version ------------------------------------------
+# Earlier versions of this repository ran from Hammerspoon, with launchd
+# keeping the two servers up. Both would react to the hotkey and paste twice.
+# REMOVE_HAMMERSPOON=1 removes it without asking (for the tests).
+init="$HOME/.hammerspoon/init.lua"
+require_line='dictation = require("dictation").start()'
+agents=(whisper-server parakeet-server llama-server)
+old_version() {
+  grep -qs 'require("dictation")' "$init" && return 0
+  local name
+  for name in "${agents[@]}"; do
+    launchctl print "$gui/com.dictation.$name" >/dev/null 2>&1 && return 0
+    [ -e "$HOME/Library/LaunchAgents/com.dictation.$name.plist" ] && return 0
+  done
+  return 1
+}
+remove_old_version() {
+  local name tmp
+  for name in "${agents[@]}"; do
+    launchctl bootout "$gui/com.dictation.$name" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/com.dictation.$name.plist"
+  done
+  rm -f "$HOME/.dictation/dictate.sh" "$HOME/.dictation/parakeet_server.py" "$HOME/.dictation/apple-cleanup"
+  rm -f "$HOME/.hammerspoon/dictation.lua" "$HOME/.hammerspoon/dictation_ui.lua"
+  if grep -qsxF "$require_line" "$init"; then
+    tmp=$(mktemp)
+    grep -vxF "$require_line" "$init" > "$tmp" || true
+    cat "$tmp" > "$init"
+    rm -f "$tmp"
+  fi
+}
+if old_version; then
+  say "The older Hammerspoon version is set up too"
+  note "Both would react to the hotkey and paste twice."
+  if [ "${REMOVE_HAMMERSPOON:-0}" = 1 ] ||
+    { [ -t 0 ] && ask "Remove it? Your models, settings and word list stay."; }; then
+    remove_old_version
+    grep -qs 'require("dictation")' "$init" &&
+      note "Remove the line with require(\"dictation\") from ~/.hammerspoon/init.lua by hand."
+    note "Removed. Reload Hammerspoon's config, or quit it if you don't use it otherwise."
+    note "Homebrew packages (Hammerspoon, sox, whisper-cpp, llama.cpp) stay installed;"
+    note "brew uninstall removes any you no longer want."
+  else
+    note "Left it in place. Run ./install-app.sh again in Terminal to remove it."
+    note "Until then, the app uses the servers that version runs."
+  fi
 fi
 
 # --- 5. Open --------------------------------------------------------------------

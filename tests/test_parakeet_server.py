@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests parakeet_server.py's HTTP handling with a fake model (no MLX needed).
-Sends the same multipart request dictate.sh sends, via curl."""
+Sends the same multipart request the app sends, via curl."""
 import os, subprocess, sys, tempfile, threading
 from http.server import HTTPServer
 

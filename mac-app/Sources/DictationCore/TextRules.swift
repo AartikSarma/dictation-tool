@@ -1,7 +1,6 @@
 import Foundation
 
-/// Small text rules shared by the pipeline and the paste, ported from
-/// dictate.sh and dictation.lua.
+/// Small text rules shared by the pipeline and the paste.
 public enum TextRules {
     // MARK: Spacing
 

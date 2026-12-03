@@ -1,6 +1,6 @@
 # Dictation.app
 
-A self-contained macOS menu bar app that does what the Hammerspoon setup does, with no Hammerspoon, launchd agents or shell scripts. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
+A self-contained macOS menu bar app for private dictation. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
 
 ## Build and install (recommended)
 
@@ -12,7 +12,7 @@ cd ~/dictation-tool
 ./install-app.sh
 ```
 
-`install-app.sh` checks the Mac, installs CMake with Homebrew if it's missing, runs `scripts/build-app.sh`, copies the app to Applications (asking before it replaces an older copy) and opens it. It doesn't remove the Hammerspoon version; if that's set up, it says so (see [Alongside the Hammerspoon version](#alongside-the-hammerspoon-version)). To update, `git pull` and run it again. macOS doesn't block an app built on the same Mac, so there's no Open Anyway step.
+`install-app.sh` checks the Mac, installs CMake with Homebrew if it's missing, runs `scripts/build-app.sh`, copies the app to Applications (asking before it replaces an older copy) and opens it. If the older Hammerspoon version of this tool is set up, it offers to remove it. To update, `git pull` and run it again. macOS doesn't block an app built on the same Mac, so there's no Open Anyway step.
 
 ## Download a prebuilt copy
 
@@ -21,7 +21,7 @@ You need an Apple silicon Mac with macOS 14 or later. Nothing else: the servers 
 1. Download `Dictation-<version>.zip` from the latest release: https://github.com/AartikSarma/dictation-tool/releases/latest
 2. Double-click the zip, then drag Dictation into Applications.
 3. Open Dictation. The app isn't signed with an Apple Developer ID, so macOS says it can't check it for malicious software and won't open it. Click **Done** (or **OK**), open **System Settings › Privacy & Security**, scroll down to the message about Dictation and click **Open Anyway**, then confirm with your password. You do this once per version.
-4. The setup window asks for the microphone and Accessibility, then downloads the two models (about 7 GB) unless `install.sh` already did.
+4. The setup window asks for the microphone and Accessibility, then downloads the two models (about 7 GB) unless they're already in `~/.dictation/models`.
 
 If you'd rather use Terminal for step 3, this removes the download flag so the app opens normally: `xattr -dr com.apple.quarantine /Applications/Dictation.app`
 
@@ -33,15 +33,15 @@ To publish a new version, push a tag such as `v0.2.0`; `.github/workflows/releas
 
 - **Hold to talk:** Right Option by default (Right Command, Right Control, Right Shift or Fn in the menu). Pressing another key while you hold it cancels, so shortcuts that use the key still work.
 - **Recording:** AVAudioEngine, converted to 16 kHz mono, with the same floating pill and level bars.
-- **Transcription and cleanup:** the app starts `whisper-server` and `llama-server` itself, on 127.0.0.1 ports 8178 and 8179, and stops them when you quit. If something already answers on those ports (the launchd agents from `install.sh`), it uses that instead and leaves it alone.
-- **Models:** reuses what `install.sh` downloaded to `~/.dictation/models`. Otherwise the setup window downloads them once, with progress: Whisper large-v3-turbo (about 1.6 GB) and Gemma 4 E4B (about 5.4 GB).
-- **Same files:** `~/.config/dictation/config.json`, `prompt.md` and `vocabulary.txt`. Every key the Hammerspoon version reads still works, and the app adds a few of its own (below). Changing a setting from the app rewrites `config.json` with its keys sorted.
-- **Same pipeline as `dictate.sh`:** vocabulary in the Whisper prompt, the text before the cursor as context for local cleanup only, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
+- **Transcription and cleanup:** the app starts `whisper-server` and `llama-server` itself, on 127.0.0.1 ports 8178 and 8179, and stops them when you quit. If something already answers on those ports (a server you started yourself), it uses that instead and leaves it alone.
+- **Models:** reuses what's already in `~/.dictation/models`. Otherwise the setup window downloads them once, with progress: Whisper large-v3-turbo (about 1.6 GB) and Gemma 4 E4B (about 5.4 GB).
+- **Settings files:** `~/.config/dictation/config.json`, `prompt.md` and `vocabulary.txt`. The main keys are in the [top-level README](../README.md#configuration); the app-only ones are below. Changing a setting from the app rewrites `config.json` with its keys sorted.
+- **Pipeline:** vocabulary in the Whisper prompt, the text before the cursor as context for local cleanup only, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
 - **Transcription choices:** Whisper (default), or Parakeet under Transcription in the menu. Parakeet runs `parakeet_server.py`, which ships inside the app, under the Python you installed `parakeet-mlx` into (`~/.dictation/venv` by default, as in [Switching to Parakeet](../README.md#switching-to-parakeet)); the setup window shows the commands. Bundling Python and MLX would add gigabytes to an app most people use with Whisper, so the app doesn't. Switching stops one server and starts the other on the same port.
 - **Cleanup choices:** the local model (default), Apple's on-device model on macOS 26, Claude Haiku with the key from the same Keychain item, or off. The text before the cursor is never sent to Claude.
 - **Menu and windows:** server status, stop and start the servers, pause, launch at login, cleanup and hotkey choices, a settings window, and a setup window for the microphone, Accessibility and the models.
 
-What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in `config.json` falls back to Right Option) or Intel Macs.
+What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in an older `config.json` falls back to Right Option) or Intel Macs.
 
 ## Build it by hand
 
@@ -76,10 +76,6 @@ open /Applications/Dictation.app
 ```
 
 The setup window asks for the microphone and Accessibility. Accessibility lets the app see the hotkey, paste with ⌘V and read the text before the cursor; turn on Dictation in the list that opens.
-
-### Alongside the Hammerspoon version
-
-Don't run both at once: both would react to Right Option and paste twice. Either reload Hammerspoon without `require("dictation")`, or run `./uninstall.sh` from the repository root, which stops the launchd servers and keeps your models and config. With the launchd servers still running, the app uses them and shows "running (started outside the app)".
 
 ### After a rebuild
 

@@ -3,7 +3,7 @@ import Security
 
 /// The Anthropic API key, kept as a generic password in the login keychain:
 /// the same item `security add-generic-password -s anthropic-dictation -a
-/// "$USER"` creates, so a key saved for the Hammerspoon version works here.
+/// "$USER"` creates.
 /// macOS may ask once whether Dictation may read an item another program made.
 enum Keychain {
     static func read(service: String, account: String = NSUserName()) -> String? {

@@ -58,8 +58,7 @@ final class FileDownload: NSObject, URLSessionDownloadDelegate {
 }
 
 /// The two models: the Whisper model for transcription and the .gguf for
-/// llama-server. Files the Hammerspoon installer downloaded to
-/// ~/.dictation/models are found and reused.
+/// llama-server. Files already in ~/.dictation/models are found and reused.
 @MainActor
 final class ModelSetup: ObservableObject {
     enum Status: Equatable {

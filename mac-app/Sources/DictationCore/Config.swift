@@ -1,7 +1,6 @@
 import Foundation
 
-/// Where the app keeps its files. The settings, prompt and vocabulary are the
-/// same files the Hammerspoon version uses, so either can run from them.
+/// Where the app keeps its files: the settings, prompt and vocabulary.
 public enum Paths {
     public static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
     public static var configDir: URL { home.appendingPathComponent(".config/dictation") }
@@ -73,7 +72,8 @@ public enum HotkeyModifier: String, CaseIterable {
 }
 
 /// The settings in ~/.config/dictation/config.json. Keys and defaults match
-/// the Hammerspoon version; the last few are new and used only by the app.
+/// the original shell version, so older files still load; the last few were
+/// added with the app.
 public struct DictationConfig: Equatable {
     public var hotkey: HotkeyModifier = .rightalt
     public var minSeconds: Double = 0.3
@@ -101,8 +101,8 @@ public struct DictationConfig: Equatable {
     /// Start and stop the transcription server and llama-server itself.
     public var manageServers = true
     public var transcriber: Transcriber = .whisper
-    /// The Python that has parakeet-mlx installed; the same virtual
-    /// environment the Hammerspoon version's Parakeet instructions make.
+    /// The Python that has parakeet-mlx installed; the virtual environment
+    /// the README's Parakeet instructions make.
     public var parakeetPython = "~/.dictation/venv/bin/python"
     public var parakeetModel = "mlx-community/parakeet-tdt-0.6b-v2"
     public var whisperModelPath = "~/.dictation/models/ggml-large-v3-turbo.bin"

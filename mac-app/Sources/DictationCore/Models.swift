@@ -16,7 +16,7 @@ public struct HFModel: Equatable {
         self.quant = parts.count > 1 ? parts[1] : ""
     }
 
-    /// The part of the file name to look for, as install.sh does it:
+    /// The part of the file name to look for:
     /// "bartowski/google_gemma-4-E4B-it-GGUF" gives "gemma-4-E4B-it".
     public var stem: String {
         var s = String(repo.split(separator: "/").last ?? "")
@@ -49,8 +49,7 @@ public struct HFModel: Equatable {
 
 public enum ModelFiles {
     /// Looks under `dir` (following llama.cpp's cache links) for this
-    /// model's .gguf, so a model the Hammerspoon installer already
-    /// downloaded is reused.
+    /// model's .gguf, so a model that's already downloaded is reused.
     public static func findGGUF(_ model: HFModel, under dir: URL) -> URL? {
         guard let walker = FileManager.default.enumerator(
             at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
@@ -88,7 +87,7 @@ public enum ModelFiles {
 /// add gigabytes to the app. It speaks whisper-server's API on the same port.
 public enum Parakeet {
     /// The commands that install parakeet-mlx and download the model once,
-    /// the same ones as the Hammerspoon version's instructions.
+    /// the same ones as the README's.
     public static func setupCommands(python: String, model: String) -> String {
         let venv = python.hasSuffix("/bin/python") ? String(python.dropLast("/bin/python".count)) : "~/.dictation/venv"
         return """

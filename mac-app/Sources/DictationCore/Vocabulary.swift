@@ -1,8 +1,7 @@
 import Foundation
 
 /// The word list in vocabulary.txt: one term per line, # for comments, and
-/// "heard -> written" for a word Whisper often gets wrong. Same rules as
-/// dictate.sh.
+/// "heard -> written" for a word Whisper often gets wrong.
 public struct Vocabulary: Equatable {
     /// Every term, in file order, without repeats.
     public private(set) var terms: [String] = []

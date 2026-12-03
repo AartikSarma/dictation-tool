@@ -162,7 +162,7 @@ final class DictationController {
             Task { await servers.refresh() } // it may have been started from Terminal
             return
         }
-        reloadConfig() // like dictate.sh, read the settings on every dictation
+        reloadConfig() // read the settings on every dictation
         let rec = Recorder()
         rec.onLevel = { [weak self] level in self?.overlay.level(level) }
         do {
