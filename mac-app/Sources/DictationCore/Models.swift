@@ -47,23 +47,18 @@ public struct HFModel: Equatable {
     }
 }
 
-/// The local cleanup model the app downloads by default, in llama-server's
-/// -hf form. Any other llama_model in config.json still works; the app
-/// just doesn't know its size.
+/// The cleanup model: Google's Gemma 4 E4B, run by llama-server. It's the
+/// only one; earlier versions also offered Claude, Apple's on-device model
+/// and MedGemma.
 public struct LocalModel: Equatable {
     public var title: String
+    /// Hugging Face repo and quantization, as llama-server's -hf takes them.
     public var spec: String
     public var size: String
 
-    /// Google's Gemma 4 E4B, the default.
     public static let gemma = LocalModel(title: "Gemma 4 E4B",
                                          spec: "bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M",
                                          size: "about 5.4 GB")
-
-    /// Models the menu used to offer and no longer does. A config.json that
-    /// still names one goes back to Gemma. MedGemma 1.5 4B was removed after
-    /// it pasted duplicate copies of the text.
-    public static let retired: Set<String> = ["unsloth/medgemma-1.5-4b-it-GGUF:Q4_K_M"]
 }
 
 public enum ModelFiles {

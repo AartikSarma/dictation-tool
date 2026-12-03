@@ -21,11 +21,11 @@ cd ~/dictation-tool
 - **Transcription and cleanup:** the app starts `whisper-server` and `llama-server` itself, on 127.0.0.1 ports 8178 and 8179, and stops them when you quit. If something already answers on those ports (a server you started yourself), it uses that instead and leaves it alone.
 - **Models:** reuses what's already in `~/.dictation/models`. Otherwise the setup window downloads them once, with progress: Whisper large-v3-turbo (about 1.6 GB) and Gemma 4 E4B (about 5.4 GB).
 - **Settings files:** `~/.config/dictation/config.json`, the three cleanup prompts (`prompt.md`, `prompt-formal.md`, `prompt-casual.md`) and `vocabulary.txt`. The main keys are in the [top-level README](../README.md#configuration); the app-only ones are below. Changing a setting from the app rewrites `config.json` with its keys sorted.
-- **Pipeline:** vocabulary in the Whisper prompt, the text before the cursor as context for local cleanup only, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
+- **Pipeline:** vocabulary in the Whisper prompt, the text before the cursor as context for the cleanup, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
 - **Transcription choices:** Parakeet or Whisper, under Transcription in the menu. Parakeet runs `parakeet_server.py`, which ships inside the app, under the Python you installed `parakeet-mlx` into (`~/.dictation/venv` by default, as in [Setting up Parakeet](../README.md#setting-up-parakeet)); the setup window shows the commands. Bundling Python and MLX would add gigabytes to the app, so it doesn't, and Whisper is what works straight after install. Until you choose one in the menu, the app uses Parakeet whenever it's set up and Whisper otherwise, and switches by itself (between dictations) when you finish setting Parakeet up. Switching stops one server and starts the other on the same port.
-- **Cleanup choices:** the local model (Gemma 4 E4B), Apple's on-device model on macOS 26, Claude Haiku with the key from the same Keychain item, or off. The text before the cursor is never sent to Claude.
+- **Cleanup:** Gemma 4 E4B in llama-server, the only cleanup model. Earlier versions also offered Apple's on-device model, Claude Haiku, other local models and no cleanup; the app now removes those settings from `config.json` when it starts.
 - **Cleanup levels:** Standard, Formal or Casual, each with its own prompt file. The default level and a table of per-app levels are in Settings; the menu shows the level for the app in front, sets it for that app, or overrides it for the next dictation only. See [Cleanup levels](../README.md#cleanup-levels).
-- **Menu and windows:** server status, stop and start the servers, pause, launch at login, cleanup and hotkey choices, a settings window, and a setup window for the microphone, Accessibility and the models.
+- **Menu and windows:** server status, one item that stops the servers or starts them (its label says which), pause, transcription, cleanup level and hotkey choices, and a settings window. Settings holds launch at login and opens the setup window for the microphone, Accessibility and the models.
 
 What it doesn't do: hotkey chords (`{"mods": [...], "key": ...}` in an older `config.json` falls back to Right Option) or Intel Macs.
 
@@ -74,8 +74,6 @@ An ad hoc signature changes with every build, and macOS ties the Accessibility a
 | `manage_servers` | `true` | Start and stop the two servers. Set to `false` to run them yourself. |
 | `whisper_model_path` | `~/.dictation/models/ggml-large-v3-turbo.bin` | The Whisper model. |
 | `whisper_model_url` | Hugging Face, whisper.cpp's repo | Where the setup window downloads it from. |
-| `llama_model` | `bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M` | Repo and quantization, as `llama-server -hf` takes them. A file that still names MedGemma, which the app no longer offers, goes back to Gemma and the app removes the key. |
-| `llama_model_path` | none | A `.gguf` file to use instead. |
 | `transcriber` | none: Parakeet if it's set up, otherwise Whisper | `"parakeet"` or `"whisper"`, written when you choose one in the menu. |
 | `parakeet_python` | `~/.dictation/venv/bin/python` | The Python with `parakeet-mlx` installed. |
 | `parakeet_model` | `mlx-community/parakeet-tdt-0.6b-v2` | The Parakeet model, downloaded once into Hugging Face's cache (`~/.cache/huggingface`). |
@@ -95,7 +93,6 @@ None of this has been done. The app isn't sandboxed, so it can't go on the Mac A
 
 ## Not yet tested
 
-- Apple's on-device model (`FoundationModels` on macOS 26). It compiles with the macOS 26 SDK but hasn't run.
 - Parakeet in the app. The unit tests cover its settings and model lookup, but it hasn't run in the app on a Mac.
 - Cleanup levels and the per-app table. The unit tests cover the settings and check the three prompt files, but the Formal and Casual prompts haven't run against a model, and the Settings table and menu haven't been opened on a Mac.
-- Claude Haiku. Reading the key from a Keychain item that `security add-generic-password` made may make macOS ask once whether Dictation may use it.
+- The Settings window's new fixed size (it opened as a bare title bar before) and the General section, which hasn't been opened on a Mac.

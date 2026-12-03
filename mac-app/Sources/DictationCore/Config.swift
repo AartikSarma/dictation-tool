@@ -16,22 +16,6 @@ public enum Paths {
     }
 }
 
-public enum CleanupBackend: String, CaseIterable {
-    case llama, apple, anthropic, none
-
-    public var title: String {
-        switch self {
-        case .llama: return "Local model (llama.cpp)"
-        case .apple: return "Apple's on-device model"
-        case .anthropic: return "Claude Haiku (sends text to Anthropic)"
-        case .none: return "Off: paste the raw transcript"
-        }
-    }
-
-    /// Only Claude sends anything off the Mac.
-    public var isLocal: Bool { self != .anthropic }
-}
-
 /// How far the cleanup goes. Every level removes filler words and false
 /// starts and keeps the speaker's meaning; each has its own prompt file.
 public enum CleanupLevel: String, CaseIterable {
@@ -116,12 +100,10 @@ public struct DictationConfig: Equatable {
     public var vocabularyPath = "~/.config/dictation/vocabulary.txt"
     public var whisperPromptChars = 500
     public var vocabulary = ""
-    public var cleanup: CleanupBackend = .llama
     public var llamaURL = URL(string: "http://127.0.0.1:8179/v1/chat/completions")!
-    public var claudeModel = "claude-haiku-5-5"
-    public var effort = "low"
+    /// How long the cleanup may take before the raw transcript is pasted
+    /// instead, so a slow or stuck model never loses a dictation.
     public var apiTimeout: Double = 5
-    public var keychainService = "anthropic-dictation"
     /// The Standard prompt. Its key predates the levels, so older files and
     /// edits to prompt.md carry on as Standard.
     public var promptPath = "~/.config/dictation/prompt.md"
@@ -132,7 +114,6 @@ public struct DictationConfig: Equatable {
     /// Levels for particular apps, by bundle identifier
     /// ("com.tinyspeck.slackmacgap": casual).
     public var appLevels: [String: CleanupLevel] = [:]
-    public var appleGuardrails = "permissive"
 
     // Used only by the app.
     /// Start and stop the transcription server and llama-server itself.
@@ -147,10 +128,6 @@ public struct DictationConfig: Equatable {
     public var parakeetModel = "mlx-community/parakeet-tdt-0.6b-v2"
     public var whisperModelPath = "~/.dictation/models/ggml-large-v3-turbo.bin"
     public var whisperModelURL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
-    /// Hugging Face repo and quantization, as llama-server's -hf takes them.
-    public var llamaModel = LocalModel.gemma.spec
-    /// A .gguf file to use instead of looking one up from llamaModel.
-    public var llamaModelPath: String?
 
     public init() {}
 
@@ -180,17 +157,8 @@ public struct DictationConfig: Equatable {
         vocabularyPath = json["vocabulary_path"] as? String ?? vocabularyPath
         whisperPromptChars = json.int("whisper_prompt_chars") ?? whisperPromptChars
         vocabulary = json["vocabulary"] as? String ?? vocabulary
-        // "cleanup" was true/false in the first version: true meant Claude.
-        switch json["cleanup"] {
-        case let b as Bool: cleanup = b ? .anthropic : .none
-        case let s as String: cleanup = CleanupBackend(rawValue: s) ?? .llama
-        default: break
-        }
         if let s = json["llama_url"] as? String, let u = URL(string: s) { llamaURL = u }
-        claudeModel = json["claude_model"] as? String ?? claudeModel
-        effort = json["effort"] as? String ?? effort
         apiTimeout = json.double("api_timeout_seconds") ?? apiTimeout
-        keychainService = json["keychain_service"] as? String ?? keychainService
         promptPath = json["prompt_path"] as? String ?? promptPath
         formalPromptPath = json["prompt_formal_path"] as? String ?? formalPromptPath
         casualPromptPath = json["prompt_casual_path"] as? String ?? casualPromptPath
@@ -200,7 +168,6 @@ public struct DictationConfig: Equatable {
                 if let s = value as? String, let l = CleanupLevel(rawValue: s) { appLevels[app] = l }
             }
         }
-        appleGuardrails = json["apple_guardrails"] as? String ?? appleGuardrails
         manageServers = json["manage_servers"] as? Bool ?? manageServers
         if let s = json["transcriber"] as? String, let t = Transcriber(rawValue: s) {
             transcriber = t
@@ -210,25 +177,19 @@ public struct DictationConfig: Equatable {
         parakeetModel = json["parakeet_model"] as? String ?? parakeetModel
         whisperModelPath = json["whisper_model_path"] as? String ?? whisperModelPath
         whisperModelURL = json["whisper_model_url"] as? String ?? whisperModelURL
-        if let m = json["llama_model"] as? String, !LocalModel.retired.contains(m) { llamaModel = m }
-        llamaModelPath = json["llama_model_path"] as? String
     }
 
-    /// Text before the cursor goes only to Whisper and the local cleanup
-    /// models, never to Claude.
-    public var usesCursorContext: Bool { cursorContext && cleanup.isLocal }
+    /// Keys earlier versions read and this one doesn't: the cleanup
+    /// backends (Claude, Apple's model, off) and other local models. Gemma 4
+    /// E4B is the only cleanup now, so the app takes these out of config.json.
+    public static let retiredKeys = ["cleanup", "llama_model", "llama_model_path", "claude_model",
+                                     "effort", "keychain_service", "apple_guardrails"]
 
     /// With no transcriber in config.json, Parakeet is the default once it's
     /// set up (its Python and model are in place); until then, Whisper, which
     /// the app can download itself.
     public mutating func applyDefaultTranscriber(parakeetReady: Bool) {
         if !transcriberChosen { transcriber = parakeetReady ? .parakeet : .whisper }
-    }
-
-    /// The default local cleanup model, or nil for another llama_model or a
-    /// .gguf named by llama_model_path.
-    public var localModel: LocalModel? {
-        llamaModelPath == nil && llamaModel == LocalModel.gemma.spec ? .gemma : nil
     }
 
     /// The prompt file for a level.
@@ -255,9 +216,6 @@ public struct DictationConfig: Equatable {
         apps[bundleID] = level
         return apps.mapValues(\.rawValue)
     }
-
-    /// Does the cleanup need llama-server running?
-    public var needsLlama: Bool { cleanup == .llama }
 }
 
 private extension Dictionary where Key == String, Value == Any {

@@ -95,8 +95,7 @@ final class ModelSetup: ObservableObject {
     }
 
     var sizeNote: [ServerManager.Kind: String] {
-        let llama = config.localModel.map { "\($0.size) for \($0.title)" } ?? "size unknown"
-        return [.whisper: "about 1.6 GB", .llama: llama]
+        [.whisper: "about 1.6 GB", .llama: LocalModel.gemma.size]
     }
 
     func download(_ kind: ServerManager.Kind) {
@@ -146,10 +145,7 @@ final class ModelSetup: ObservableObject {
             guard let url = URL(string: config.whisperModelURL) else { throw StepError("bad whisper_model_url") }
             return (url, Paths.expand(config.whisperModelPath))
         case .llama:
-            if let path = config.llamaModelPath {
-                throw StepError("llama_model_path is set to \(path) but there's no file there")
-            }
-            guard let hf = HFModel(config.llamaModel) else { throw StepError("bad llama_model in config.json") }
+            guard let hf = HFModel(LocalModel.gemma.spec) else { throw StepError("bad cleanup model name") }
             let (url, name) = try await ModelFiles.resolveDownloadURL(hf)
             return (url, Paths.modelsDir.appendingPathComponent(name))
         }

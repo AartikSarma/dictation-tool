@@ -38,7 +38,7 @@ final class ServerManager: ObservableObject {
             case .external: return "running (started outside the app)"
             case .missingModel: return "model not downloaded"
             case .missingProgram: return "server program missing"
-            case .parakeetNotSetUp: return "Parakeet isn't set up (see Set up…)"
+            case .parakeetNotSetUp: return "Parakeet isn't set up (see Settings › Set up…)"
             case .failed(let why): return "failed: \(why)"
             }
         }
@@ -112,11 +112,7 @@ final class ServerManager: ObservableObject {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             return size > 1_000_000 ? url : nil
         case .llama:
-            if let path = config.llamaModelPath {
-                let url = Paths.expand(path)
-                return FileManager.default.fileExists(atPath: url.path) ? url : nil
-            }
-            guard let hf = HFModel(config.llamaModel) else { return nil }
+            guard let hf = HFModel(LocalModel.gemma.spec) else { return nil }
             return ModelFiles.findGGUF(hf, under: Paths.modelsDir)
         }
     }
@@ -138,11 +134,10 @@ final class ServerManager: ObservableObject {
 
     // MARK: Starting and stopping
 
-    /// Starts the transcription server, and the cleanup model when the
-    /// cleanup uses it.
+    /// Starts the transcription server and the cleanup model.
     func startAll() async {
         await start(.whisper)
-        if config.needsLlama { await start(.llama) }
+        await start(.llama)
     }
 
     func start(_ kind: Kind) async {
@@ -237,9 +232,8 @@ final class ServerManager: ObservableObject {
     /// alone and stays in use.
     func restartTranscriber() async { await restart(.whisper) }
 
-    /// Stops a server and starts it again with the current settings, for
-    /// example after choosing another local cleanup model. One started
-    /// outside the app is left alone and stays in use.
+    /// Stops a server and starts it again with the current settings. One
+    /// started outside the app is left alone and stays in use.
     func restart(_ kind: Kind) async {
         restarts[kind] = 0
         wanted.remove(kind)
@@ -278,7 +272,7 @@ final class ServerManager: ObservableObject {
 
     var summary: String {
         let w = state(.whisper), l = state(.llama)
-        if w.usable && (l.usable || !config.needsLlama) { return "running" }
+        if w.usable && l.usable { return "running" }
         if !w.usable && !l.usable { return w == .starting ? "starting" : "stopped" }
         if !w.usable { return "transcription: \(w.text)" }
         return "cleanup model: \(l.text)"

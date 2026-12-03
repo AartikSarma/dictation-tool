@@ -58,7 +58,7 @@ final class DictationController {
     // MARK: Starting up
 
     func start() {
-        forgetRetiredModel()
+        forgetRetiredSettings()
         installDefaultFiles()
         reloadConfig()
         bindHotkey()
@@ -77,12 +77,15 @@ final class DictationController {
                                      to: Paths.expand(config.vocabularyPath))
     }
 
-    /// A config.json that still names a model the app no longer offers
-    /// (MedGemma) already loads as Gemma; this takes the key out too.
-    private func forgetRetiredModel() {
-        guard let name = store.readJSON()["llama_model"] as? String, LocalModel.retired.contains(name) else { return }
-        try? store.set("llama_model", nil)
-        Log.info("\(name) is no longer offered; using \(LocalModel.gemma.title)")
+    /// Takes settings for cleanup choices the app no longer offers (Claude,
+    /// Apple's model, off, other local models) out of config.json. They're
+    /// already ignored; Gemma 4 E4B is the only cleanup.
+    private func forgetRetiredSettings() {
+        let json = store.readJSON()
+        for key in DictationConfig.retiredKeys where json[key] != nil {
+            try? store.set(key, nil)
+            Log.info("\(key) is no longer a setting; cleanup uses \(LocalModel.gemma.title)")
+        }
     }
 
     /// The hotkey needs Accessibility permission; until it's granted, check
@@ -111,7 +114,7 @@ final class DictationController {
     var needsSetup: Bool {
         let transcriberReady = config.transcriber == .parakeet ? servers.parakeetReady : models.whisper == .present
         return !microphoneAllowed || !AX.isTrusted || !transcriberReady
-            || (config.needsLlama && models.llama != .present)
+            || models.llama != .present
     }
 
     func reloadConfig() {
@@ -147,7 +150,6 @@ final class DictationController {
             return
         }
         reloadConfig()
-        if key == "cleanup" && config.needsLlama { Task { await servers.start(.llama) } }
         if key == "transcriber" { Task { await servers.restartTranscriber() } }
     }
 
@@ -276,29 +278,9 @@ final class DictationController {
         let vocabText = try? String(contentsOf: Paths.expand(config.vocabularyPath), encoding: .utf8)
         let vocabulary = Vocabulary(fileText: vocabText, extra: config.vocabulary)
         let prompt = try? String(contentsOf: Paths.expand(config.promptPath(for: level)), encoding: .utf8)
-        var cleaner: CleanupClient?
-        var unavailable: String?
-        switch config.cleanup {
-        case .llama:
-            cleaner = LlamaClient(url: config.llamaURL)
-        case .apple:
-            if let why = AppleCleanup.unavailableReason {
-                unavailable = why
-            } else {
-                cleaner = AppleCleanup.client(strictGuardrails: config.appleGuardrails == "default")
-            }
-        case .anthropic:
-            if let key = Keychain.read(service: config.keychainService) {
-                cleaner = AnthropicClient(apiKey: key, model: config.claudeModel, effort: config.effort)
-            } else {
-                unavailable = "no API key in Keychain item '\(config.keychainService)'"
-            }
-        case .none:
-            unavailable = "cleanup is off"
-        }
         return DictationInputs(config: config, vocabulary: vocabulary, prompt: prompt,
-                               context: config.usesCursorContext ? context : nil,
-                               cleaner: cleaner, cleanupUnavailable: unavailable)
+                               context: config.cursorContext ? context : nil,
+                               cleaner: LlamaClient(url: config.llamaURL))
     }
 
     private func handle(_ outcome: DictationOutcome) {
@@ -329,11 +311,11 @@ final class DictationController {
     // MARK: Text before the cursor and spacing
 
     /// Reads the text before the cursor. The spacing needs only the last
-    /// character, which is read even with the context feature off or with
-    /// Claude, and never leaves this function.
+    /// character, which is read even with the context feature off and never
+    /// leaves this function.
     private func captureContext() {
         target = AX.focusedTarget()
-        let wantContext = config.usesCursorContext
+        let wantContext = config.cursorContext
         let read = AX.textBeforeCursor(maxChars: wantContext ? 1000 : 2)
         if let read {
             spaceBefore = TextRules.needsSpaceAfter(read.text)
@@ -395,11 +377,25 @@ final class DictationController {
         present(setupWindow)
     }
 
+    /// Built afresh each time it opens, so it shows the settings as they
+    /// are now, including edits made to config.json by hand.
     func showSettings() {
-        if settingsWindow == nil {
-            settingsWindow = makeWindow(title: "Dictation Settings", view: SettingsView(controller: self))
+        if settingsWindow?.isVisible != true {
+            settingsWindow?.close()
+            settingsWindow = makeWindow(title: "Dictation Settings", view: SettingsView(controller: self),
+                                        size: SettingsView.size)
         }
         present(settingsWindow)
+    }
+
+    /// Stops the servers if any is running or starting, and starts them
+    /// otherwise: the menu's one server item.
+    func toggleServers() {
+        if servers.anyRunning {
+            servers.stopAll()
+        } else {
+            Task { await servers.startAll() }
+        }
     }
 
     private func present(_ window: NSWindow?) {

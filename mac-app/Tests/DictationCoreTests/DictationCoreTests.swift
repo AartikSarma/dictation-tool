@@ -78,17 +78,24 @@ final class TextRulesTests: XCTestCase {
 }
 
 final class ConfigTests: XCTestCase {
-    func testDefaultsAndOldCleanupValues() {
-        XCTAssertEqual(DictationConfig(json: [:]).cleanup, .llama)
-        XCTAssertEqual(DictationConfig(json: ["cleanup": true]).cleanup, .anthropic)
-        XCTAssertEqual(DictationConfig(json: ["cleanup": false]).cleanup, .none)
-        XCTAssertEqual(DictationConfig(json: ["cleanup": "apple"]).cleanup, .apple)
+    func testOldCleanupSettingsAreIgnored() {
+        // Gemma is the only cleanup: an old file that chose Claude, Apple's
+        // model, off or another model loads like one that chose nothing.
+        for old: [String: Any] in [["cleanup": "anthropic"], ["cleanup": "apple"], ["cleanup": "none"],
+                                   ["cleanup": false], ["llama_model": "someone/other-GGUF:Q4_K_M"],
+                                   ["llama_model_path": "/tmp/mine.gguf"]] {
+            XCTAssertEqual(DictationConfig(json: old), DictationConfig(json: [:]), "\(old)")
+        }
+        XCTAssertTrue(DictationConfig.retiredKeys.contains("cleanup"))
+        XCTAssertTrue(DictationConfig.retiredKeys.contains("llama_model"))
+        XCTAssertFalse(DictationConfig.retiredKeys.contains("cleanup_level"))
     }
 
     func testHotkeyAndContext() {
-        let c = DictationConfig(json: ["hotkey": ["modifier": "fn"], "cleanup": "anthropic"])
+        let c = DictationConfig(json: ["hotkey": ["modifier": "fn"], "cursor_context": false])
         XCTAssertEqual(c.hotkey, .fn)
-        XCTAssertFalse(c.usesCursorContext, "the text before the cursor never goes to Claude")
+        XCTAssertFalse(c.cursorContext)
+        XCTAssertTrue(DictationConfig(json: [:]).cursorContext)
         let chord = DictationConfig(json: ["hotkey": ["mods": ["ctrl"], "key": "d"]])
         XCTAssertEqual(chord.hotkey, .rightalt)
         XCTAssertTrue(chord.unsupportedHotkey)
@@ -127,17 +134,9 @@ final class ConfigTests: XCTestCase {
         XCTAssertFalse(DictationConfig(json: ["transcriber": "vosk"]).transcriberChosen)
     }
 
-    func testLocalModel() {
-        XCTAssertEqual(DictationConfig(json: [:]).localModel, .gemma)
-        XCTAssertNil(DictationConfig(json: ["llama_model": "someone/other-GGUF:Q4_K_M"]).localModel)
-        XCTAssertNil(DictationConfig(json: ["llama_model_path": "/tmp/mine.gguf"]).localModel)
+    func testCleanupModel() {
+        XCTAssertEqual(LocalModel.gemma.title, "Gemma 4 E4B")
         XCTAssertNotNil(HFModel(LocalModel.gemma.spec))
-    }
-
-    func testRetiredMedGemmaGoesBackToGemma() {
-        let c = DictationConfig(json: ["llama_model": "unsloth/medgemma-1.5-4b-it-GGUF:Q4_K_M"])
-        XCTAssertEqual(c.llamaModel, LocalModel.gemma.spec)
-        XCTAssertEqual(c.localModel, .gemma)
     }
 
     func testCleanupLevels() {
@@ -214,9 +213,10 @@ final class ConfigTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         try Data(#"{"sounds": false, "language": "fr"}"#.utf8).write(to: url)
         let store = ConfigStore(url: url)
-        try store.set("cleanup", "none")
+        try store.set("cleanup_level", "casual")
+        try store.set("cleanup", nil)
         let c = store.load()
-        XCTAssertEqual(c.cleanup, .none)
+        XCTAssertEqual(c.cleanupLevel, .casual)
         XCTAssertEqual(c.language, "fr")
         XCTAssertFalse(c.sounds)
     }
@@ -275,8 +275,17 @@ struct FakeCleaner: CleanupClient {
     func clean(system: String, message: String) async throws -> String { reply }
 }
 
+/// A cleanup backend whose server is down.
+struct FailingCleaner: CleanupClient {
+    var name: String { "fake" }
+    var isSmallLocalModel: Bool { true }
+    func clean(system: String, message: String) async throws -> String {
+        throw StepError(.unreachable, "local model not reachable")
+    }
+}
+
 final class PipelineTests: XCTestCase {
-    func inputs(_ cleaner: CleanupClient?) -> DictationInputs {
+    func inputs(_ cleaner: CleanupClient = FakeCleaner(reply: "unused")) -> DictationInputs {
         DictationInputs(config: DictationConfig(), vocabulary: Vocabulary(fileText: "ARDS"),
                         prompt: "Clean it up.", context: nil, cleaner: cleaner)
     }
@@ -299,17 +308,18 @@ final class PipelineTests: XCTestCase {
 
     func testNoSpeechAndServerDown() async {
         let silent = DictationPipeline { _, _, _ in " [BLANK_AUDIO] " }
-        let r1 = await silent.run(wav: Data(), inputs: inputs(nil))
+        let r1 = await silent.run(wav: Data(), inputs: inputs())
         XCTAssertEqual(r1, .noSpeech)
         let down = DictationPipeline { _, _, _ in throw StepError(.unreachable, "not reachable") }
-        let r2 = await down.run(wav: Data(), inputs: inputs(nil))
+        let r2 = await down.run(wav: Data(), inputs: inputs())
         XCTAssertEqual(r2, .transcriberDown)
     }
 
-    func testNoCleanerPastesRaw() async {
+    func testFailedCleanupPastesRaw() async {
+        // A cleanup that fails still pastes what was said, so nothing is lost.
         let p = DictationPipeline { _, _, _ in "hello there" }
-        let out = await p.run(wav: Data(), inputs: inputs(nil))
-        XCTAssertEqual(out, .raw("hello there", reason: "cleanup is off"))
+        let out = await p.run(wav: Data(), inputs: inputs(FailingCleaner()))
+        XCTAssertEqual(out, .raw("hello there", reason: "local model not reachable"))
     }
 }
 

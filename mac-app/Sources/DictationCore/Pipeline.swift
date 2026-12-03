@@ -27,21 +27,18 @@ public struct DictationInputs {
     public var vocabulary: Vocabulary
     /// prompt.md, or nil if it couldn't be read.
     public var prompt: String?
-    /// The text before the cursor, already limited to local backends.
+    /// The text before the cursor, or nil with that setting off.
     public var context: String?
-    /// The cleanup backend, or nil for none (or when it couldn't be set up,
-    /// with the reason in `cleanupUnavailable`).
-    public var cleaner: CleanupClient?
-    public var cleanupUnavailable: String?
+    /// The cleanup model.
+    public var cleaner: CleanupClient
 
     public init(config: DictationConfig, vocabulary: Vocabulary, prompt: String?, context: String?,
-                cleaner: CleanupClient?, cleanupUnavailable: String? = nil) {
+                cleaner: CleanupClient) {
         self.config = config
         self.vocabulary = vocabulary
         self.prompt = prompt
         self.context = context
         self.cleaner = cleaner
-        self.cleanupUnavailable = cleanupUnavailable
     }
 }
 
@@ -89,9 +86,7 @@ public struct DictationPipeline {
             return .raw(raw, reason: reason)
         }
 
-        guard let cleaner = inputs.cleaner else {
-            return fallback(inputs.cleanupUnavailable ?? "cleanup is off")
-        }
+        let cleaner = inputs.cleaner
         guard let system = inputs.prompt else { return fallback("cannot read the cleanup prompt") }
         let message = TextRules.cleanupMessage(transcript: raw, context: inputs.context,
                                                hints: inputs.vocabulary.hints)

@@ -21,7 +21,8 @@ final class ActionItem: NSMenuItem {
 
 /// The microphone in the menu bar: an outline when idle, red while
 /// recording, orange while it works, crossed out while paused. Its menu
-/// holds the common settings and the server controls.
+/// holds the common settings and the server control; Settings… has the rest,
+/// including launch at login and the setup window.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -75,12 +76,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(ActionItem("Needs Accessibility permission…") { c.showSetup() })
         }
         menu.addItem(ActionItem("Servers: \(servers.summary)", enabled: false) {})
-        menu.addItem(ActionItem("Stop servers", enabled: servers.anyRunning) { servers.stopAll() })
-        menu.addItem(ActionItem("Start servers", enabled: servers.summary != "running") {
-            Task { await servers.startAll() }
-        })
+        // One item: Stop while any server is running or starting, Start
+        // when they're all stopped.
+        menu.addItem(ActionItem(servers.anyRunning ? "Stop servers" : "Start servers") { c.toggleServers() })
         menu.addItem(ActionItem("Pause dictation", checked: c.paused) { c.paused.toggle() })
-        menu.addItem(ActionItem("Launch at login", checked: c.launchAtLogin) { c.launchAtLogin.toggle() })
         menu.addItem(.separator())
 
         let transcribers = NSMenu()
@@ -93,19 +92,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         transcriberItem.submenu = transcribers
         menu.addItem(transcriberItem)
 
-        let cleanup = NSMenu()
-        let appleWhy = AppleCleanup.unavailableReason
-        for backend in CleanupBackend.allCases {
-            let missing = backend == .apple && appleWhy != nil
-            cleanup.addItem(ActionItem(backend.title + (missing ? " (not available)" : ""),
-                                       checked: cfg.cleanup == backend, enabled: !missing) {
-                c.set("cleanup", backend.rawValue)
-            })
-        }
-        cleanup.autoenablesItems = false
-        let cleanupItem = NSMenuItem(title: "Cleanup", action: nil, keyEquivalent: "")
-        cleanupItem.submenu = cleanup
-        menu.addItem(cleanupItem)
         menu.addItem(levelItem(c, cfg))
 
         let hotkeys = NSMenu()
@@ -120,15 +106,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(ActionItem("Sounds", checked: cfg.sounds) { c.set("sounds", !cfg.sounds) })
         menu.addItem(ActionItem("Show overlay", checked: cfg.overlay) { c.set("overlay", !cfg.overlay) })
-        let toClaude = cfg.cleanup == .anthropic
-        menu.addItem(ActionItem("Use text before cursor" + (toClaude ? " (off with Claude)" : ""),
-                                checked: cfg.usesCursorContext, enabled: !toClaude) {
+        menu.addItem(ActionItem("Use text before cursor", checked: cfg.cursorContext) {
             c.set("cursor_context", !cfg.cursorContext)
         })
         menu.addItem(.separator())
 
         menu.addItem(ActionItem("Settings…") { c.showSettings() })
-        menu.addItem(ActionItem("Set up…") { c.showSetup() })
         menu.addItem(ActionItem("Edit vocabulary") { Self.openText(Paths.expand(cfg.vocabularyPath)) })
         let prompts = NSMenu()
         for level in CleanupLevel.allCases {
@@ -161,10 +144,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         let sub = NSMenu()
         sub.autoenablesItems = false
-        if cfg.cleanup == .none {
-            sub.addItem(ActionItem("Cleanup is off, so levels don't apply", enabled: false) {})
-            sub.addItem(.separator())
-        }
         sub.addItem(ActionItem("Next dictation only", enabled: false) {})
         for l in CleanupLevel.allCases {
             sub.addItem(ActionItem(l.title, checked: c.levelOverride == l) {

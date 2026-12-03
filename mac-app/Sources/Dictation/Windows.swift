@@ -6,10 +6,20 @@ import UniformTypeIdentifiers
 import DictationCore
 
 extension DictationController {
-    func makeWindow<V: View>(title: String, view: V) -> NSWindow {
+    /// A window for a SwiftUI view. Without `size` it fits the view, which
+    /// suits a view with a height of its own (a VStack). With `size` it opens
+    /// at that size and can be resized: a scrolling view such as a grouped
+    /// Form has no height of its own, so a window fitted to it opens as a
+    /// bare title bar.
+    func makeWindow<V: View>(title: String, view: V, size: NSSize? = nil) -> NSWindow {
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
         window.title = title
         window.styleMask = [.titled, .closable, .miniaturizable]
+        if let size {
+            window.styleMask.insert(.resizable)
+            window.setContentSize(size)
+            window.contentMinSize = NSSize(width: size.width, height: 320)
+        }
         window.isReleasedWhenClosed = false
         window.center()
         return window
@@ -109,10 +119,8 @@ struct SetupView: View {
             } else {
                 modelStep(.whisper, title: "Speech model", detail: "Whisper large-v3-turbo, \(models.sizeNote[.whisper] ?? "")")
             }
-            if controller.config.needsLlama {
-                modelStep(.llama, title: "Cleanup model",
-                          detail: "\(controller.config.llamaModel), \(models.sizeNote[.llama] ?? "")")
-            }
+            modelStep(.llama, title: "Cleanup model",
+                      detail: "\(LocalModel.gemma.title), \(models.sizeNote[.llama] ?? "")")
 
             Divider()
             HStack {
@@ -199,14 +207,17 @@ struct SetupView: View {
 /// The settings window. Every change is written to config.json at once;
 /// the same file can be edited by hand.
 struct SettingsView: View {
+    /// The window's size when it opens. The Form scrolls, so it needs one.
+    static let size = NSSize(width: 540, height: 660)
+
     let controller: DictationController
     @State private var cfg: DictationConfig
-    @State private var apiKey = ""
-    @State private var keyNote = ""
+    @State private var launchAtLogin: Bool
 
     @MainActor init(controller: DictationController) {
         self.controller = controller
         _cfg = State(initialValue: controller.config)
+        _launchAtLogin = State(initialValue: controller.launchAtLogin)
     }
 
     private func set(_ key: String, _ value: Any?) {
@@ -216,6 +227,17 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: {
+                        controller.launchAtLogin = $0
+                        launchAtLogin = controller.launchAtLogin // macOS may refuse
+                    }))
+                LabeledContent("Permissions and models") {
+                    Button("Set up…") { controller.showSetup() }
+                }
+            }
             Section("Dictation") {
                 Picker("Hold to talk", selection: Binding(
                     get: { cfg.hotkey }, set: { set("hotkey", ["modifier": $0.rawValue]) })) {
@@ -248,20 +270,9 @@ struct SettingsView: View {
                 }
             }
             Section("Cleanup") {
-                Picker("Cleanup", selection: Binding(
-                    get: { cfg.cleanup }, set: { set("cleanup", $0.rawValue) })) {
-                    ForEach(CleanupBackend.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                Toggle("Use text before the cursor (local cleanup only)", isOn: Binding(
+                LabeledContent("Model", value: "\(LocalModel.gemma.title), on this Mac")
+                Toggle("Use text before the cursor", isOn: Binding(
                     get: { cfg.cursorContext }, set: { set("cursor_context", $0) }))
-                    .disabled(cfg.cleanup == .anthropic)
-                Stepper("Paste the raw transcript after \(Int(cfg.apiTimeout)) s", value: Binding(
-                    get: { cfg.apiTimeout }, set: { set("api_timeout_seconds", $0) }), in: 1...60, step: 1)
-                if cfg.cleanup == .apple, let why = AppleCleanup.unavailableReason {
-                    Text(why).font(.callout).foregroundColor(.orange)
-                }
-            }
-            Section("Cleanup level") {
                 Picker("Default level", selection: Binding(
                     get: { cfg.cleanupLevel }, set: { set("cleanup_level", $0.rawValue) })) {
                     ForEach(CleanupLevel.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -272,29 +283,11 @@ struct SettingsView: View {
                      + "the menu bar menu can change it for one dictation.")
                     .font(.callout).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Levels for particular apps") {
                 AppLevelsTable(apps: cfg.appLevels, defaultLevel: cfg.cleanupLevel) { bundleID, level in
                     controller.setLevel(level, forApp: bundleID)
                     cfg = controller.config
-                }
-                if cfg.cleanup == .none {
-                    Text("Cleanup is off, so the levels don't apply.").font(.callout).foregroundColor(.orange)
-                }
-            }
-            if cfg.cleanup == .anthropic {
-                Section("Anthropic API key") {
-                    SecureField("Paste a key", text: $apiKey)
-                    HStack {
-                        Button("Save to Keychain") {
-                            let ok = Keychain.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                   service: cfg.keychainService)
-                            keyNote = ok ? "Saved." : "Couldn't save the key."
-                            apiKey = ""
-                        }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Text(keyNote).foregroundColor(.secondary)
-                    }
-                    Text("Claude gets each transcript. The text before the cursor is never sent.")
-                        .font(.callout).foregroundColor(.secondary)
                 }
             }
             Section("Files") {
@@ -311,8 +304,10 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
-        .padding(.vertical, 8)
+        // A grouped Form scrolls and has no height of its own; give it one,
+        // or the window opens as a bare title bar.
+        .frame(minWidth: Self.size.width, idealWidth: Self.size.width, maxWidth: .infinity,
+               minHeight: 320, idealHeight: Self.size.height, maxHeight: .infinity)
     }
 }
 

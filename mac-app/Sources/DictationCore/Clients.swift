@@ -168,66 +168,6 @@ public struct LlamaClient: CleanupClient {
     }
 }
 
-/// Claude through the Messages API. The only backend that leaves the Mac.
-public struct AnthropicClient: CleanupClient {
-    public var apiKey: String
-    public var model: String
-    public var effort: String
-    public var url = URL(string: "https://api.anthropic.com/v1/messages")!
-    public var name: String { model }
-    public var isSmallLocalModel: Bool { false }
-
-    public init(apiKey: String, model: String, effort: String) {
-        self.apiKey = apiKey
-        self.model = model
-        self.effort = effort
-    }
-
-    /// Thinking adds latency and this task doesn't need it. Haiku 5.5 turns
-    /// it off with "disabled"; Sonnet 5.5 rejects that and uses
-    /// "between_tools"; Opus and Fable rely on low effort alone.
-    public static func body(model: String, effort: String, system: String, message: String) -> [String: Any] {
-        var b: [String: Any] = [
-            "model": model,
-            "max_tokens": 4096,
-            "system": system,
-            "output_config": ["effort": effort],
-            "messages": [["role": "user", "content": message]],
-        ]
-        if model.hasPrefix("claude-haiku-5") {
-            b["thinking"] = ["type": "disabled"]
-        } else if model.hasPrefix("claude-sonnet-5-5") {
-            b["thinking"] = ["type": "between_tools"]
-        }
-        return b
-    }
-
-    public func clean(system: String, message: String) async throws -> String {
-        var req = URLRequest(url: url, timeoutInterval: 60)
-        req.httpMethod = "POST"
-        req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONSerialization.data(
-            withJSONObject: Self.body(model: model, effort: effort, system: system, message: message))
-        let url = self.url
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await plainSession.data(for: req)
-        } catch {
-            throw stepError(error, what: "Claude", url: url)
-        }
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else { throw StepError("Claude returned HTTP \(code) \(errorMessage(data))") }
-        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let stop = obj?["stop_reason"] as? String ?? ""
-        guard stop == "end_turn" else { throw StepError("Claude stopped with '\(stop)'") }
-        let blocks = obj?["content"] as? [[String: Any]] ?? []
-        return blocks.filter { $0["type"] as? String == "text" }
-            .compactMap { $0["text"] as? String }.joined()
-    }
-}
-
 // MARK: - Health checks
 
 public enum Health {
