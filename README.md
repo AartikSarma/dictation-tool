@@ -44,7 +44,7 @@ release           ─► 1. clip ─► Parakeet, or whisper-server, on 127.0.0.
 
 | File | What it does |
 |---|---|
-| [`mac-app/`](mac-app) | The app's Swift source, tests and build scripts. Its [README](mac-app/README.md) covers building by hand, prebuilt downloads and signing. |
+| [`mac-app/`](mac-app) | The app's Swift source, tests and build scripts. Its [README](mac-app/README.md) covers building by hand and signing. |
 | `install-app.sh` | Builds the app and installs it in Applications |
 | `prompt.md` | The Standard cleanup instructions every backend follows. Edit your copy freely. |
 | `prompt-formal.md`, `prompt-casual.md` | The Formal and Casual levels' instructions (see [Cleanup levels](#cleanup-levels)) |
@@ -68,7 +68,7 @@ The script checks your Mac, installs CMake if it's missing, builds the app (a fe
 
 If you set up the older Hammerspoon version of this tool, the script offers to remove it, keeping your models, settings and word list.
 
-macOS doesn't warn about an app your own Mac built. If you'd rather not build it, an unsigned copy is on the [latest release](https://github.com/AartikSarma/dictation-tool/releases/latest). See [mac-app/README.md](mac-app/README.md) for how to open an unsigned app on macOS.
+macOS doesn't warn about an app your own Mac built, so there's no Open Anyway step. There are no prebuilt downloads: everyone builds the app on their own Mac this way.
 
 ## Using it
 

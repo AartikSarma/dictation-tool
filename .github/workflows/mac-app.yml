@@ -1,8 +1,10 @@
 name: mac-app
 
+# Checks that the app builds and its tests pass. It runs on pull requests
+# and when started by hand (Actions › mac-app › Run workflow), not on every
+# push, and it publishes nothing: people build the app on their own Mac.
 on:
-  push:
-    paths: ["mac-app/**", "install-app.sh", "parakeet_server.py", "prompt.md", "prompt-formal.md", "prompt-casual.md", "tests/test_install_app.sh", ".github/workflows/mac-app.yml"]
+  workflow_dispatch:
   pull_request:
     paths: ["mac-app/**", "install-app.sh", "parakeet_server.py", "prompt.md", "prompt-formal.md", "prompt-casual.md", "tests/test_install_app.sh", ".github/workflows/mac-app.yml"]
 
@@ -36,12 +38,6 @@ jobs:
           test -s build/Dictation.app/Contents/Resources/AppIcon.icns
           test -s build/Dictation.app/Contents/Resources/parakeet_server.py
           for p in prompt prompt-formal prompt-casual; do test -s "build/Dictation.app/Contents/Resources/$p.md"; done
-      - name: Keep the icon for a look
-        if: matrix.os == 'macos-latest'
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-icon
-          path: mac-app/build/AppIcon.iconset/icon_512x512@2x.png
 
   servers:
     # The bundled whisper-server and llama-server, built from the pinned

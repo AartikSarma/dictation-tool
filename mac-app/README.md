@@ -2,7 +2,7 @@
 
 A self-contained macOS menu bar app for private dictation. Hold the key, speak, let go: the text is transcribed, cleaned up and pasted at the cursor, all on your Mac.
 
-## Build and install (recommended)
+## Build and install
 
 You need an Apple silicon Mac with macOS 14 or later, Xcode's command line tools (`xcode-select --install`) and Homebrew. From a clone of the repository:
 
@@ -13,21 +13,6 @@ cd ~/dictation-tool
 ```
 
 `install-app.sh` checks the Mac, installs CMake with Homebrew if it's missing, runs `scripts/build-app.sh`, copies the app to Applications (asking before it replaces an older copy) and opens it. If the older Hammerspoon version of this tool is set up, it offers to remove it. To update, `git pull` and run it again. macOS doesn't block an app built on the same Mac, so there's no Open Anyway step.
-
-## Download a prebuilt copy
-
-You need an Apple silicon Mac with macOS 14 or later. Nothing else: the servers are inside the app, and it downloads the models itself.
-
-1. Download `Dictation-<version>.zip` from the latest release: https://github.com/AartikSarma/dictation-tool/releases/latest
-2. Double-click the zip, then drag Dictation into Applications.
-3. Open Dictation. The app isn't signed with an Apple Developer ID, so macOS says it can't check it for malicious software and won't open it. Click **Done** (or **OK**), open **System Settings › Privacy & Security**, scroll down to the message about Dictation and click **Open Anyway**, then confirm with your password. You do this once per version.
-4. The setup window asks for the microphone and Accessibility, then downloads the two models (about 7 GB) unless they're already in `~/.dictation/models`.
-
-If you'd rather use Terminal for step 3, this removes the download flag so the app opens normally: `xattr -dr com.apple.quarantine /Applications/Dictation.app`
-
-**After an update:** macOS ties the Accessibility permission to the app's signature, and each unsigned version has a new one. If the hotkey stops working after you install a new version, open System Settings › Privacy & Security › Accessibility, select Dictation, remove it with the minus button, then add it again (or run Set up… from the menu bar icon). The microphone permission may need the same.
-
-To publish a new version, push a tag such as `v0.2.0`; `.github/workflows/release.yml` builds the app with both servers inside, zips it and attaches it to a release.
 
 ## What it does
 
@@ -99,7 +84,7 @@ Logs are in `~/Library/Logs/Dictation`: `dictation.log` has timings and fallback
 
 ## Making a downloadable .dmg
 
-`./scripts/build-app.sh --dmg` makes `build/Dictation.dmg`. With the ad hoc signature, like the releases, other Macs block it until you click Open Anyway, and permissions reset with each version. To hand out a .dmg that opens normally:
+`./scripts/build-app.sh --dmg` makes `build/Dictation.dmg`. With the ad hoc signature, other Macs block it until you click Open Anyway, and permissions reset with each version. To hand out a .dmg that opens normally:
 
 1. **Join the Apple Developer Program** (99 USD a year) and create a **Developer ID Application** certificate in Xcode under Settings › Accounts › Manage Certificates.
 2. **Sign with the hardened runtime.** `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build-app.sh --dmg` signs both helpers and the app with `--options runtime` and a secure timestamp, and adds the one entitlement the app needs, `com.apple.security.device.audio-input` (in `Resources/Dictation.entitlements`). Without it, the hardened runtime blocks the microphone.
