@@ -128,7 +128,9 @@ struct SetupView: View {
             let ready = servers.parakeetReady
             if ready != parakeetReady {
                 parakeetReady = ready
-                // Set up from Terminal while this window was open: start it.
+                // Set up from Terminal while this window was open: start it,
+                // or switch to it if no speech model was ever chosen.
+                controller.reloadConfig()
                 if ready && servers.state(.whisper) == .parakeetNotSetUp {
                     Task { await servers.start(.whisper) }
                 }
@@ -248,6 +250,18 @@ struct SettingsView: View {
                 Picker("Cleanup", selection: Binding(
                     get: { cfg.cleanup }, set: { set("cleanup", $0.rawValue) })) {
                     ForEach(CleanupBackend.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if cfg.llamaModelPath == nil, let current = cfg.localModel {
+                    Picker("Local model", selection: Binding(
+                        get: { current.spec },
+                        set: { spec in set("llama_model", spec == LocalModel.gemma.spec ? nil : spec) })) {
+                        ForEach(LocalModel.all, id: \.spec) { Text("\($0.title), \($0.size)").tag($0.spec) }
+                    }
+                    .disabled(cfg.cleanup != .llama)
+                    if current == .medgemma {
+                        Text("MedGemma knows medical terms. It's under Google's Health AI Developer Foundations terms, and it's for cleaning up your words, not for medical advice.")
+                            .font(.callout).foregroundColor(.secondary)
+                    }
                 }
                 Toggle("Use text before the cursor (local cleanup only)", isOn: Binding(
                     get: { cfg.cursorContext }, set: { set("cursor_context", $0) }))

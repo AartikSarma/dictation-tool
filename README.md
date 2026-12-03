@@ -15,7 +15,8 @@ An open-source wrapper for dictation models that can be configured to run entire
 - [Choosing a cleanup backend](#choosing-a-cleanup-backend)
   - [Alternative: Apple's on-device model](#alternative-apples-on-device-model)
   - [Alternative: Claude Haiku](#alternative-claude-haiku)
-  - [Switching to Parakeet](#switching-to-parakeet)
+  - [MedGemma for medical dictation](#medgemma-for-medical-dictation)
+  - [Setting up Parakeet](#setting-up-parakeet)
 - [Privacy](#privacy)
 - [Troubleshooting](#troubleshooting)
 - [Uninstall](#uninstall)
@@ -25,7 +26,7 @@ An open-source wrapper for dictation models that can be configured to run entire
 
 ```
 hold Right Option ─► Dictation.app records 16 kHz mono audio in memory
-release           ─► 1. clip ─► whisper-server on 127.0.0.1:8178 (model stays loaded)
+release           ─► 1. clip ─► Parakeet, or whisper-server, on 127.0.0.1:8178 (model stays loaded)
                      2. cleanup, set in the menu bar menu:
                         local model ─► llama-server on 127.0.0.1:8179 (default; no network)
                         Apple       ─► Apple's on-device model (no network)
@@ -35,9 +36,10 @@ release           ─► 1. clip ─► whisper-server on 127.0.0.1:8178 (model 
                   ─► pastes with ⌘V, then restores your clipboard
 ```
 
-- **whisper.cpp** runs OpenAI's Whisper speech recognition model on your Mac. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
-- **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google, which fixes punctuation, removes filler words and applies your word list. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
-- Both servers are built into the app. It starts them when it opens and stops them when you quit.
+- **Parakeet** is NVIDIA's English speech recognition model, run through Apple's MLX. Once you've [set it up](#setting-up-parakeet), it's the default: it's fast and accurate for English.
+- **whisper.cpp** runs OpenAI's Whisper speech recognition model, which the app uses until Parakeet is set up, and whenever you choose it. It's built into the app, handles other languages and takes your word list as a hint. Its **whisper-server** keeps the model loaded, so each clip doesn't wait for it to start.
+- **llama.cpp** runs open language models on your Mac. Its **llama-server** runs **Gemma**, a small open model from Google (or [MedGemma](#medgemma-for-medical-dictation), its medical version), which fixes punctuation, removes filler words and applies your word list. Apple's on-device model or Claude Haiku can do this step instead (see [Choosing a cleanup backend](#choosing-a-cleanup-backend)).
+- whisper-server and llama-server are built into the app; Parakeet runs under a Python you install once. The app starts the servers when it opens and stops them when you quit.
 - **Accessibility permission** is the macOS setting (System Settings › Privacy & Security › Accessibility) that lets the app see a held key and paste into other apps. The app needs it, along with the microphone permission.
 
 | File | What it does |
@@ -46,7 +48,7 @@ release           ─► 1. clip ─► whisper-server on 127.0.0.1:8178 (model 
 | `install-app.sh` | Builds the app and installs it in Applications |
 | `prompt.md` | The cleanup instructions every backend follows. Edit your copy freely. |
 | `vocabulary.example.txt` | A starter word list; the app copies it to `~/.config/dictation/vocabulary.txt` |
-| `parakeet_server.py` | Optional Parakeet transcription server, shipped inside the app |
+| `parakeet_server.py` | The Parakeet transcription server, shipped inside the app |
 | `tests/` | Tests for the installer and the Parakeet server that run on any Unix box |
 
 ## Install
@@ -61,7 +63,7 @@ cd ~/dictation-tool
 ./install-app.sh
 ```
 
-The script checks your Mac, installs CMake if it's missing, builds the app (a few minutes the first time, while it compiles the two servers), copies it to Applications and opens it. If an older copy is there, it asks before replacing it. The app then asks for the microphone and Accessibility and downloads the two models (about 7 GB). To update, run `git pull`, then `./install-app.sh` again.
+The script checks your Mac, installs CMake if it's missing, builds the app (a few minutes the first time, while it compiles the two servers), copies it to Applications and opens it. If an older copy is there, it asks before replacing it. The app then asks for the microphone and Accessibility and downloads Whisper and Gemma (about 7 GB). To make Parakeet the speech model, [set it up](#setting-up-parakeet) once in Terminal; the app switches to it by itself. To update, run `git pull`, then `./install-app.sh` again.
 
 If you set up the older Hammerspoon version of this tool, the script offers to remove it, keeping your models, settings and word list.
 
@@ -93,7 +95,7 @@ The microphone menu covers the common settings, and **Settings…** in the menu 
 | `restore_clipboard_after_seconds` | 0.5 | Raise it if a slow app pastes your old clipboard |
 | `overlay` | true | The floating pill; `false` hides it |
 | `overlay_position` | `bottom` | `bottom` centre of the screen you're working on, or `mouse` to show it by the pointer |
-| `transcriber` | `"whisper"` | `"parakeet"` runs Parakeet instead (see [Switching to Parakeet](#switching-to-parakeet)) |
+| `transcriber` | Parakeet once it's set up, Whisper until then | `"parakeet"` or `"whisper"`. Choosing one in the menu writes it here, and then it stays (see [Setting up Parakeet](#setting-up-parakeet)) |
 | `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
 | `language` | `en` | Sent to the transcription server |
 | `cursor_context` | true | Read the text before the cursor for Whisper and the local cleanup models; never used with Claude |
@@ -117,9 +119,9 @@ The default prompt fixes punctuation, joins sentences that a pause split with a 
 
 **Drift checks.** Small models follow instructions less reliably than Claude: now and then one rewords your text, answers a question you dictated, or refuses in plain text. For the two local backends, the app strips echoed `<transcript>` tags and `<think>` blocks, then pastes the raw transcript instead if the output is less than a third the length of a transcript of 40 or more characters, or if most of its words weren't in the transcript.
 
-**Speed.** On Apple silicon, a 4B model at 4 bits should write roughly 40 to 100 words a second depending on the chip, so a typical paragraph adds about a second. The system prompt is cached between calls. Long dictations take longer: a minute or more of speech may pass 5 seconds and paste the raw transcript, so raise `api_timeout_seconds` if you dictate long passages. `~/Library/Logs/Dictation/dictation.log` (**Open logs** in the menu) shows whether transcription or cleanup is slow. For transcription, try Parakeet.
+**Speed.** On Apple silicon, a 4B model at 4 bits should write roughly 40 to 100 words a second depending on the chip, so a typical paragraph adds about a second. The system prompt is cached between calls. Long dictations take longer: a minute or more of speech may pass 5 seconds and paste the raw transcript, so raise `api_timeout_seconds` if you dictate long passages. `~/Library/Logs/Dictation/dictation.log` (**Open logs** in the menu) shows whether transcription or cleanup is slow. For transcription, Parakeet is usually faster than Whisper.
 
-**Trying another model.** Set `llama_model` in `config.json` to its name, then choose **Set up…** in the menu to download it once. Names to try:
+**Trying another model.** **Cleanup › Local model** in the menu switches between Gemma 4 E4B and MedGemma, and downloads the one you pick if it isn't there yet. For any other model, set `llama_model` in `config.json` to its name, then choose **Set up…** in the menu to download it once. Names to try:
 
 - `unsloth/gemma-4-E2B-it-GGUF:Q4_K_M`: Gemma 4 E2B, about 3 GB.
 - `unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M`: Qwen3 4B, about 2.5 GB.
@@ -131,6 +133,7 @@ Each download stays in `~/.dictation/models/llama` until you delete it.
 | Backend | Extra RAM while idle | Download | Privacy | Notes |
 |---|---|---|---|---|
 | Gemma 4 E4B (default) | about 6 GB | about 5.4 GB | Stays on the Mac | Best local cleanup here; suits 16 GB or more |
+| MedGemma 1.5 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Knows medical terms. Google's terms apply; see [below](#medgemma-for-medical-dictation). Not yet tested on a Mac. |
 | Gemma 4 E2B | about 3.5 GB | about 3 GB | Stays on the Mac | For 8 GB Macs; a little less careful |
 | Qwen3 4B | about 3 GB | about 2.5 GB | Stays on the Mac | Another small local option |
 | Apple on-device | small, managed by macOS: loaded on demand, not held by this tool | none for this tool; Apple Intelligence's own models take several GB of disk | Stays on the Mac | Needs macOS 26 with Apple Intelligence on, and its safety filters may refuse clinical text. Not yet tested on a real Mac. |
@@ -173,9 +176,17 @@ It prompts for the key, so the key never lands in your shell history. To replace
 
 **Privacy.** The key is read from the Keychain for each call and never written to a file or the logs. The text before the cursor is never sent. API traffic falls under Anthropic's commercial terms, not consumer terms; check your organization's data-retention settings in the Console if that matters for what you dictate.
 
-## Switching to Parakeet
+## MedGemma for medical dictation
 
-Parakeet is NVIDIA's English speech model, run here through MLX. It can be faster than Whisper on long clips. It ignores the vocabulary prompt and the language setting; the cleanup model still gets your spelling hints.
+MedGemma is Google's version of Gemma trained further on medical text, so it may know drug names, abbreviations and clinical phrasing better. Here it only cleans up your words, with the same prompt as Gemma, which tells it never to add comments, advice or corrections. It isn't a medical device and gives no medical advice.
+
+Choose **Cleanup › Local model › MedGemma 1.5 4B** in the menu bar menu (or **Local model** in Settings). The first time, the setup window downloads it (about 2.5 GB, `unsloth/medgemma-1.5-4b-it-GGUF`, a 4-bit copy of `google/medgemma-1.5-4b-it`). Gemma stays on disk, so you can switch back.
+
+Google publishes MedGemma under its [Health AI Developer Foundations terms](https://developers.google.com/health-ai-developer-foundations/terms), not the Gemma license. The copy the app downloads needs no Hugging Face account, but using it means accepting those terms; read them first, especially for clinical use. It hasn't been tested on a Mac in this app yet. If it adds words you didn't say, switch back to Gemma.
+
+## Setting up Parakeet
+
+Parakeet is NVIDIA's English speech model, run here through MLX. It's the default once it's set up: fast, and accurate for English. It ignores the vocabulary prompt and the language setting; the cleanup model still gets your spelling hints. For other languages, choose Whisper.
 
 Install Parakeet once. The last line downloads its model once (about 1.2 GB); after that it runs offline.
 
@@ -186,7 +197,7 @@ brew install ffmpeg python@3.12
 HF_HUB_DISABLE_TELEMETRY=1 ~/.dictation/venv/bin/python -c 'from parakeet_mlx import from_pretrained; from_pretrained("mlx-community/parakeet-tdt-0.6b-v2")'
 ```
 
-Then choose **Transcription › Parakeet** in the menu bar menu (or in Settings). The app stops Whisper and starts Parakeet on the same port, using the Python in `~/.dictation/venv`; choose Whisper to switch back. The setup window shows these commands if Parakeet isn't installed yet. `parakeet_python` and `parakeet_model` in `config.json` point it elsewhere.
+If you haven't picked a speech model in the menu, the app switches from Whisper to Parakeet by itself once it finds Parakeet, using the Python in `~/.dictation/venv`. If you have, choose **Transcription › Parakeet** in the menu bar menu (or in Settings). Choose Whisper to switch back; your choice is saved and stays. The setup window shows these commands if Parakeet isn't installed yet. `parakeet_python` and `parakeet_model` in `config.json` point it elsewhere.
 
 ## Privacy
 

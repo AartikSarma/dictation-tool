@@ -47,6 +47,26 @@ public struct HFModel: Equatable {
     }
 }
 
+/// The local cleanup models the menu offers, in llama-server's -hf form.
+/// Any other llama_model in config.json still works; the menu just doesn't
+/// list it.
+public struct LocalModel: Equatable {
+    public var title: String
+    public var spec: String
+    public var size: String
+
+    /// Google's Gemma 4 E4B, the default.
+    public static let gemma = LocalModel(title: "Gemma 4 E4B",
+                                         spec: "bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M",
+                                         size: "about 5.4 GB")
+    /// Google's MedGemma 1.5 4B, a Gemma 3 model trained further on medical
+    /// text. Only its text side is used here, so no vision projector.
+    public static let medgemma = LocalModel(title: "MedGemma 1.5 4B (medical)",
+                                            spec: "unsloth/medgemma-1.5-4b-it-GGUF:Q4_K_M",
+                                            size: "about 2.5 GB")
+    public static let all = [gemma, medgemma]
+}
+
 public enum ModelFiles {
     /// Looks under `dir` (following llama.cpp's cache links) for this
     /// model's .gguf, so a model that's already downloaded is reused.
@@ -119,6 +139,12 @@ public enum Parakeet {
         return revisions.contains { rev in
             !((try? fm.contentsOfDirectory(atPath: snapshots.appendingPathComponent(rev).path)) ?? []).isEmpty
         }
+    }
+
+    /// Is Parakeet set up: its Python in place and its model downloaded?
+    public static func isReady(python: String, model: String, hfHome: URL = Parakeet.hfHome()) -> Bool {
+        FileManager.default.isExecutableFile(atPath: Paths.expand(python).path)
+            && isDownloaded(model: model, hfHome: hfHome)
     }
 
     public static func arguments(script: String, port: Int, model: String) -> [String] {

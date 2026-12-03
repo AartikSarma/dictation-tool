@@ -94,7 +94,10 @@ final class ModelSetup: ObservableObject {
         }
     }
 
-    var sizeNote: [ServerManager.Kind: String] { [.whisper: "about 1.6 GB", .llama: "about 5.4 GB for Gemma 4 E4B"] }
+    var sizeNote: [ServerManager.Kind: String] {
+        let llama = config.localModel.map { "\($0.size) for \($0.title)" } ?? "size unknown"
+        return [.whisper: "about 1.6 GB", .llama: llama]
+    }
 
     func download(_ kind: ServerManager.Kind) {
         guard downloads[kind] == nil else { return }

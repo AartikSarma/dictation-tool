@@ -102,6 +102,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 c.set("cleanup", backend.rawValue)
             })
         }
+        // Which model the local backend runs. Hidden when llama_model_path
+        // points at a file of your own.
+        if cfg.llamaModelPath == nil {
+            cleanup.addItem(.separator())
+            cleanup.addItem(ActionItem("Local model", enabled: false) {})
+            for model in LocalModel.all {
+                cleanup.addItem(ActionItem("\(model.title), \(model.size)", checked: cfg.localModel == model) {
+                    c.set("llama_model", model == .gemma ? nil : model.spec)
+                })
+            }
+            if cfg.localModel == nil {
+                cleanup.addItem(ActionItem(cfg.llamaModel, checked: true, enabled: false) {})
+            }
+        }
         cleanup.autoenablesItems = false
         let cleanupItem = NSMenuItem(title: "Cleanup", action: nil, keyEquivalent: "")
         cleanupItem.submenu = cleanup

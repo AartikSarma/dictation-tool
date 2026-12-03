@@ -76,8 +76,7 @@ final class ServerManager: ObservableObject {
 
     /// Is Parakeet ready to run: its Python, the script and the model?
     var parakeetReady: Bool {
-        FileManager.default.isExecutableFile(atPath: Paths.expand(config.parakeetPython).path)
-            && Parakeet.isDownloaded(model: config.parakeetModel, hfHome: Parakeet.hfHome())
+        Parakeet.isReady(python: config.parakeetPython, model: config.parakeetModel)
     }
 
     private func endpoint(_ kind: Kind) -> (host: String, port: Int) {
@@ -236,22 +235,27 @@ final class ServerManager: ObservableObject {
     /// Stops the transcription server and starts it again, after switching
     /// between Whisper and Parakeet. One started outside the app is left
     /// alone and stays in use.
-    func restartTranscriber() async {
-        restarts[.whisper] = 0
-        wanted.remove(.whisper)
-        if let p = processes[.whisper] {
+    func restartTranscriber() async { await restart(.whisper) }
+
+    /// Stops a server and starts it again with the current settings, for
+    /// example after choosing another local cleanup model. One started
+    /// outside the app is left alone and stays in use.
+    func restart(_ kind: Kind) async {
+        restarts[kind] = 0
+        wanted.remove(kind)
+        if let p = processes[kind] {
             p.terminate()
             // Wait for the port to be free, so the new server can take it.
             for _ in 0..<40 where p.isRunning {
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
-            processes[.whisper] = nil
-            removePID(.whisper)
-        } else if state(.whisper) != .external, killAdopted(.whisper) {
+            processes[kind] = nil
+            removePID(kind)
+        } else if state(kind) != .external, killAdopted(kind) {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
-        set(.whisper, .stopped)
-        await start(.whisper)
+        set(kind, .stopped)
+        await start(kind)
     }
 
     func stopForQuit() {

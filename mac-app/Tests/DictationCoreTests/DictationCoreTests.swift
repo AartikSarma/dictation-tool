@@ -107,6 +107,34 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(DictationConfig(json: ["transcriber": "vosk"]).transcriber, .whisper)
     }
 
+    func testDefaultTranscriber() {
+        // Nothing chosen: Parakeet when it's set up, Whisper otherwise.
+        var unset = DictationConfig(json: [:])
+        XCTAssertFalse(unset.transcriberChosen)
+        unset.applyDefaultTranscriber(parakeetReady: true)
+        XCTAssertEqual(unset.transcriber, .parakeet)
+        unset.applyDefaultTranscriber(parakeetReady: false)
+        XCTAssertEqual(unset.transcriber, .whisper)
+        // A choice in config.json always wins.
+        var whisper = DictationConfig(json: ["transcriber": "whisper"])
+        XCTAssertTrue(whisper.transcriberChosen)
+        whisper.applyDefaultTranscriber(parakeetReady: true)
+        XCTAssertEqual(whisper.transcriber, .whisper)
+        var parakeet = DictationConfig(json: ["transcriber": "parakeet"])
+        parakeet.applyDefaultTranscriber(parakeetReady: false)
+        XCTAssertEqual(parakeet.transcriber, .parakeet)
+        // An unknown name counts as no choice.
+        XCTAssertFalse(DictationConfig(json: ["transcriber": "vosk"]).transcriberChosen)
+    }
+
+    func testLocalModel() {
+        XCTAssertEqual(DictationConfig(json: [:]).localModel, .gemma)
+        XCTAssertEqual(DictationConfig(json: ["llama_model": LocalModel.medgemma.spec]).localModel, .medgemma)
+        XCTAssertNil(DictationConfig(json: ["llama_model": "someone/other-GGUF:Q4_K_M"]).localModel)
+        XCTAssertNil(DictationConfig(json: ["llama_model_path": "/tmp/mine.gguf"]).localModel)
+        for model in LocalModel.all { XCTAssertNotNil(HFModel(model.spec), model.title) }
+    }
+
     func testStoreKeepsOtherKeys() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -136,6 +164,20 @@ final class ModelTests: XCTestCase {
                      "google_gemma-4-E4B-it-Q4_K_M.gguf"]
         XCTAssertEqual(gemma.pickFile(from: names), "google_gemma-4-E4B-it-Q4_K_M.gguf")
         XCTAssertNil(HFModel("not-a-repo"))
+    }
+
+    func testMedGemmaFiles() {
+        let med = HFModel(LocalModel.medgemma.spec)!
+        XCTAssertEqual(med.stem, "medgemma-1.5-4b-it")
+        XCTAssertTrue(med.matches(fileName: "medgemma-1.5-4b-it-Q4_K_M.gguf"))
+        XCTAssertTrue(med.matches(fileName: "unsloth_medgemma-1.5-4b-it-GGUF_medgemma-1.5-4b-it-Q4_K_M.gguf"))
+        XCTAssertFalse(med.matches(fileName: "mmproj-F16.gguf"))
+        // Neither model takes the other's file for its own.
+        XCTAssertFalse(med.matches(fileName: "google_gemma-4-E4B-it-Q4_K_M.gguf"))
+        XCTAssertFalse(gemma.matches(fileName: "medgemma-1.5-4b-it-Q4_K_M.gguf"))
+        let names = ["mmproj-F16.gguf", "medgemma-1.5-4b-it-BF16.gguf", "medgemma-1.5-4b-it-UD-Q4_K_XL.gguf",
+                     "medgemma-1.5-4b-it-Q4_K_M.gguf"]
+        XCTAssertEqual(med.pickFile(from: names), "medgemma-1.5-4b-it-Q4_K_M.gguf")
     }
 
     func testFindsAModelInLlamaCppsCache() throws {

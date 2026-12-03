@@ -101,6 +101,9 @@ public struct DictationConfig: Equatable {
     /// Start and stop the transcription server and llama-server itself.
     public var manageServers = true
     public var transcriber: Transcriber = .whisper
+    /// Did config.json name a transcriber? If not, `ConfigStore.load()` picks
+    /// Parakeet once it's set up and Whisper until then.
+    public var transcriberChosen = false
     /// The Python that has parakeet-mlx installed; the virtual environment
     /// the README's Parakeet instructions make.
     public var parakeetPython = "~/.dictation/venv/bin/python"
@@ -108,7 +111,7 @@ public struct DictationConfig: Equatable {
     public var whisperModelPath = "~/.dictation/models/ggml-large-v3-turbo.bin"
     public var whisperModelURL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin"
     /// Hugging Face repo and quantization, as llama-server's -hf takes them.
-    public var llamaModel = "bartowski/google_gemma-4-E4B-it-GGUF:Q4_K_M"
+    public var llamaModel = LocalModel.gemma.spec
     /// A .gguf file to use instead of looking one up from llamaModel.
     public var llamaModelPath: String?
 
@@ -154,7 +157,10 @@ public struct DictationConfig: Equatable {
         promptPath = json["prompt_path"] as? String ?? promptPath
         appleGuardrails = json["apple_guardrails"] as? String ?? appleGuardrails
         manageServers = json["manage_servers"] as? Bool ?? manageServers
-        if let s = json["transcriber"] as? String, let t = Transcriber(rawValue: s) { transcriber = t }
+        if let s = json["transcriber"] as? String, let t = Transcriber(rawValue: s) {
+            transcriber = t
+            transcriberChosen = true
+        }
         parakeetPython = json["parakeet_python"] as? String ?? parakeetPython
         parakeetModel = json["parakeet_model"] as? String ?? parakeetModel
         whisperModelPath = json["whisper_model_path"] as? String ?? whisperModelPath
@@ -166,6 +172,19 @@ public struct DictationConfig: Equatable {
     /// Text before the cursor goes only to Whisper and the local cleanup
     /// models, never to Claude.
     public var usesCursorContext: Bool { cursorContext && cleanup.isLocal }
+
+    /// With no transcriber in config.json, Parakeet is the default once it's
+    /// set up (its Python and model are in place); until then, Whisper, which
+    /// the app can download itself.
+    public mutating func applyDefaultTranscriber(parakeetReady: Bool) {
+        if !transcriberChosen { transcriber = parakeetReady ? .parakeet : .whisper }
+    }
+
+    /// The menu's entry for the local cleanup model, or nil for a model the
+    /// menu doesn't list or a .gguf named by llama_model_path.
+    public var localModel: LocalModel? {
+        llamaModelPath == nil ? LocalModel.all.first { $0.spec == llamaModel } : nil
+    }
 
     /// Does the cleanup need llama-server running?
     public var needsLlama: Bool { cleanup == .llama }
@@ -190,7 +209,12 @@ public struct ConfigStore {
         return obj
     }
 
-    public func load() -> DictationConfig { DictationConfig(json: readJSON()) }
+    public func load() -> DictationConfig {
+        var config = DictationConfig(json: readJSON())
+        config.applyDefaultTranscriber(
+            parakeetReady: Parakeet.isReady(python: config.parakeetPython, model: config.parakeetModel))
+        return config
+    }
 
     /// Sets one key and writes the file back. The other keys keep their
     /// values, but the file is rewritten with sorted keys, so its layout

@@ -101,7 +101,14 @@ final class DictationController {
     }
 
     func reloadConfig() {
-        config = store.load()
+        let before = config.transcriber
+        var next = store.load()
+        // With no transcriber chosen, Parakeet becomes the default the moment
+        // it's set up. Switch servers then, but not in the middle of a
+        // dictation: keep the old one until the app is idle.
+        let autoSwitch = !next.transcriberChosen && next.transcriber != before
+        if autoSwitch && state != .idle { next.transcriber = before }
+        config = next
         servers.config = config
         models.config = config
         models.refresh()
@@ -109,6 +116,10 @@ final class DictationController {
         overlay.enabled = config.overlay
         hotkey.modifier = config.hotkey
         menu?.refresh()
+        if autoSwitch && state == .idle {
+            Log.info("Parakeet is set up; switching to it")
+            Task { await servers.restartTranscriber() }
+        }
     }
 
     /// Sets one key in config.json and applies it at once.
@@ -124,6 +135,11 @@ final class DictationController {
         reloadConfig()
         if key == "cleanup" && config.needsLlama { Task { await servers.start(.llama) } }
         if key == "transcriber" { Task { await servers.restartTranscriber() } }
+        if key == "llama_model" {
+            // Another local cleanup model: load it, or download it first.
+            if config.needsLlama { Task { await servers.restart(.llama) } }
+            if models.llama != .present { showSetup() }
+        }
     }
 
     // MARK: Pause and login
