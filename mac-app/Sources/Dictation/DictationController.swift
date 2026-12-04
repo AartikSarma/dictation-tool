@@ -23,7 +23,9 @@ final class DictationController {
     private var maxTimer: Timer?
     private var trustTimer: Timer?
     private var context: String?
+    private var following: String?
     private var spaceBefore = false
+    private var spaceAfter = false
     private var target = FocusTarget()
     private var lastPaste: LastPaste?
     /// The cleanup level for this dictation, chosen when recording starts.
@@ -66,12 +68,14 @@ final class DictationController {
     }
 
     /// Puts the three cleanup prompts and a starter vocabulary in
-    /// ~/.config/dictation unless they're already there, so your edits are
-    /// never overwritten.
+    /// ~/.config/dictation unless they're already there, and brings a prompt
+    /// up to date if you never edited it. Your edits are never overwritten.
     private func installDefaultFiles() {
         for level in CleanupLevel.allCases {
-            ConfigStore.installIfMissing(from: Bundle.main.url(forResource: level.resourceName, withExtension: "md"),
-                                         to: Paths.expand(config.promptPath(for: level)))
+            let source = Bundle.main.url(forResource: level.resourceName, withExtension: "md")
+            let dest = Paths.expand(config.promptPath(for: level))
+            ConfigStore.updateIfUnedited(from: source, to: dest, earlier: level.earlierPrompts)
+            ConfigStore.installIfMissing(from: source, to: dest)
         }
         ConfigStore.installIfMissing(from: Bundle.main.url(forResource: "vocabulary.example", withExtension: "txt"),
                                      to: Paths.expand(config.vocabularyPath))
@@ -280,6 +284,7 @@ final class DictationController {
         let prompt = try? String(contentsOf: Paths.expand(config.promptPath(for: level)), encoding: .utf8)
         return DictationInputs(config: config, vocabulary: vocabulary, prompt: prompt,
                                context: config.cursorContext ? context : nil,
+                               following: config.cursorContext ? following : nil,
                                cleaner: LlamaClient(url: config.llamaURL))
     }
 
@@ -304,25 +309,30 @@ final class DictationController {
     private func finish(_ flash: OverlayFlash?) {
         if let flash { overlay.flash(flash) } else { overlay.hide() }
         context = nil
+        following = nil
         spaceBefore = false
+        spaceAfter = false
         state = .idle
     }
 
-    // MARK: Text before the cursor and spacing
+    // MARK: Text around the cursor and spacing
 
-    /// Reads the text before the cursor. The spacing needs only the last
-    /// character, which is read even with the context feature off and never
-    /// leaves this function.
+    /// Reads the text before and after the cursor. The spacing needs only
+    /// the characters next to the cursor, which are read even with the
+    /// context feature off and never leave this function.
     private func captureContext() {
         target = AX.focusedTarget()
         let wantContext = config.cursorContext
-        let read = AX.textBeforeCursor(maxChars: wantContext ? 1000 : 2)
+        let read = AX.textAroundCursor(maxBefore: wantContext ? 1000 : 2, maxAfter: wantContext ? 500 : 1)
         if let read {
-            spaceBefore = TextRules.needsSpaceAfter(read.text)
+            spaceBefore = TextRules.needsSpaceAfter(read.before)
+            spaceAfter = TextRules.needsSpaceBefore(read.after ?? "")
         } else {
             spaceBefore = rememberedSpace()
+            spaceAfter = false
         }
-        context = wantContext ? TextRules.context(from: read?.text, cut: read?.cut ?? false) : nil
+        context = wantContext ? TextRules.context(from: read?.before, cut: read?.beforeCut ?? false) : nil
+        following = wantContext ? TextRules.following(from: read?.after, cut: read?.afterCut ?? false) : nil
     }
 
     private func rememberedSpace() -> Bool {
@@ -331,7 +341,8 @@ final class DictationController {
     }
 
     private func paste(_ text: String) {
-        let out = TextRules.withLeadingSpace(text, needed: spaceBefore)
+        let out = TextRules.withTrailingSpace(TextRules.withLeadingSpace(text, needed: spaceBefore),
+                                              needed: spaceAfter)
         if target.pid != nil {
             lastPaste = LastPaste(target: target, at: Date(),
                                   endsInSpace: out.last?.isWhitespace ?? false)

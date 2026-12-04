@@ -29,15 +29,19 @@ public struct DictationInputs {
     public var prompt: String?
     /// The text before the cursor, or nil with that setting off.
     public var context: String?
+    /// The text after the cursor, for the cleanup model only (Whisper's
+    /// prompt stands for text that came before the speech).
+    public var following: String?
     /// The cleanup model.
     public var cleaner: CleanupClient
 
     public init(config: DictationConfig, vocabulary: Vocabulary, prompt: String?, context: String?,
-                cleaner: CleanupClient) {
+                following: String? = nil, cleaner: CleanupClient) {
         self.config = config
         self.vocabulary = vocabulary
         self.prompt = prompt
         self.context = context
+        self.following = following
         self.cleaner = cleaner
     }
 }
@@ -88,8 +92,11 @@ public struct DictationPipeline {
 
         let cleaner = inputs.cleaner
         guard let system = inputs.prompt else { return fallback("cannot read the cleanup prompt") }
+        // The text after the cursor goes only to a prompt that says what it
+        // is; an older prompt you've edited would treat it as more to clean.
+        let following = system.contains("<following_text>") ? inputs.following : nil
         let message = TextRules.cleanupMessage(transcript: raw, context: inputs.context,
-                                               hints: inputs.vocabulary.hints)
+                                               following: following, hints: inputs.vocabulary.hints)
 
         let t1 = Date()
         var clean: String

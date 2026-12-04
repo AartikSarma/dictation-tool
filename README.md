@@ -72,7 +72,7 @@ macOS doesn't warn about an app your own Mac built, so there's no Open Anyway st
 - **Pause dictation** turns the hotkey off, so Right Option behaves normally, until you untick it. It stays paused across restarts. The servers keep running; stop them too if you want the memory back.
 - **Launch at login**, in Settings, starts the app, and with it dictation, when you log in.
 - **The pill** near the bottom of the screen shows a red dot, your audio level and a timer while you talk, then "Working". It flashes "Done", "Raw text" (the cleanup was skipped), "No speech", "Failed" or "Servers stopped" and fades out. It never takes focus, and clicks go straight through it.
-- **Text before the cursor.** When you start talking, the app reads up to 1,000 characters before the cursor through macOS Accessibility, so the cleanup model can match names and casing and carry on an unfinished sentence without a stray capital. Whisper also gets the last few words if the vocabulary leaves room in its prompt. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit. Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac, and **Use text before cursor** in the menu turns it off.
+- **Text around the cursor.** When you start talking, the app reads up to 1,000 characters before the cursor and 500 after it through macOS Accessibility, so the cleanup model can match names and casing, carry on an unfinished sentence without a stray capital, and lead into the text after it without a stray period. Whisper also gets the last few words before the cursor if the vocabulary leaves room in its prompt. When you dictate into the middle of a line, a space goes on either side as needed. It never touches the clipboard or presses keys, and skips password fields. It should work in apps built on Apple's standard text views, such as Mail, Notes, Pages and TextEdit. Where an app doesn't expose its text this way, which includes many browsers and Electron apps such as Slack, it's silently skipped. The text stays on your Mac, and **Use text around cursor** in the menu turns it off. The text after the cursor goes only to a cleanup prompt that knows about it, so if you've edited a prompt, add the `<following_text>` rule from this repository's copy; prompts you never edited update themselves.
 - **Right Option plus another key** (a shortcut or a typed character) cancels the recording, so Option still works normally.
 - If the cleanup is slow (over 5 s), unavailable or drifts from what you said, you get the raw transcript instead of nothing.
 - The text is marked "transient" on the clipboard so clipboard managers skip it, and your previous clipboard comes back half a second later.
@@ -92,7 +92,7 @@ The microphone menu covers the common settings, and **Settings…** in the menu 
 | `transcriber` | Parakeet once it's set up, Whisper until then | `"parakeet"` or `"whisper"`. Choosing one in the menu writes it here, and then it stays (see [Setting up Parakeet](#setting-up-parakeet)) |
 | `transcribe_url` | `http://127.0.0.1:8178/inference` | Same for whisper.cpp and Parakeet |
 | `language` | `en` | Sent to the transcription server |
-| `cursor_context` | true | Read the text before the cursor for Whisper and the cleanup model |
+| `cursor_context` | true | Read the text before and after the cursor for the cleanup model (and before it for Whisper) |
 | `vocabulary_path` | `~/.config/dictation/vocabulary.txt` | Your word list (see below) |
 | `whisper_prompt_chars` | 500 | How much of the word list goes to Whisper; it keeps only about 224 tokens of prompt |
 | `vocabulary` | none | Optional comma-separated terms, added after the file's |
@@ -149,7 +149,7 @@ If you haven't picked a speech model in the menu, the app switches from Whisper 
 ## Privacy
 
 - **Network.** Each dictation makes two requests, both to 127.0.0.1: the clip to the transcription server on port 8178 and the transcript to llama-server on port 8179. Both servers listen on 127.0.0.1 only. The app goes online only to download the models in the setup window.
-- **Text before the cursor.** Goes only to the local servers and never leaves the Mac.
+- **Text around the cursor.** Goes only to the local servers and never leaves the Mac.
 - **Nothing kept.** The recording stays in memory and is dropped after each dictation. The logs show timings and error reasons only, never your words.
 
 ## Troubleshooting

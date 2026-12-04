@@ -42,6 +42,17 @@ public enum CleanupLevel: String, CaseIterable {
     public var resourceName: String {
         self == .standard ? "prompt" : "prompt-\(rawValue)"
     }
+
+    /// Fingerprints of every earlier version of this level's prompt that the
+    /// app or the old installer put in place. A file that still matches one
+    /// hasn't been edited, so the app can swap in its newer copy.
+    public var earlierPrompts: Set<UInt64> {
+        switch self {
+        case .standard: return [0x58c1f4ab8056ef92, 0x59a8e1389277af29, 0xab91e93f3f7eec62, 0xae7b3ae9b94f1baf]
+        case .formal: return [0x6c85fa771e4d448a]
+        case .casual: return [0x8dc0f53bf34a49df]
+        }
+    }
 }
 
 /// What turns speech into text. Both answer on transcribe_url with the
@@ -255,6 +266,27 @@ public struct ConfigStore {
         let data = try JSONSerialization.data(
             withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try data.write(to: url, options: .atomic)
+    }
+
+    /// FNV-1a, enough to tell whether a file is exactly one we shipped.
+    public static func fingerprint(_ data: Data) -> UInt64 {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in data {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100000001b3
+        }
+        return hash
+    }
+
+    /// Replaces a file with the app's newer copy, but only when it's exactly
+    /// an earlier version the app shipped; a file you've edited is kept.
+    /// Returns whether it was replaced.
+    @discardableResult
+    public static func updateIfUnedited(from source: URL?, to dest: URL, earlier: Set<UInt64>) -> Bool {
+        guard let source, let current = try? Data(contentsOf: dest),
+              earlier.contains(fingerprint(current)),
+              let newer = try? Data(contentsOf: source), newer != current else { return false }
+        return (try? newer.write(to: dest, options: .atomic)) != nil
     }
 
     /// Copies a file from the app's resources into place unless one is

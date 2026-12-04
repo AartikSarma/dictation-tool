@@ -30,14 +30,40 @@ public enum TextRules {
         return " " + text
     }
 
-    // MARK: Text before the cursor
+    /// Does text pasted before `after` need a space after it? Only when the
+    /// text after the cursor starts with a letter or digit, so the pasted
+    /// words don't run into it; not before a space, punctuation or a line end.
+    public static func needsSpaceBefore(_ after: String) -> Bool {
+        guard let first = after.first else { return false }
+        return first.isLetter || first.isNumber
+    }
 
-    /// Turns what Accessibility read into context for the models: whole
-    /// words only (drop a word cut off at the start), and nothing if it's
-    /// all whitespace.
+    /// Adds the trailing space when it's needed and the text doesn't already
+    /// end with whitespace.
+    public static func withTrailingSpace(_ text: String, needed: Bool) -> String {
+        guard needed, let last = text.last, !last.isWhitespace else { return text }
+        return text + " "
+    }
+
+    // MARK: Text around the cursor
+
+    /// Turns what Accessibility read before the cursor into context for the
+    /// models: whole words only (drop a word cut off at the start), and
+    /// nothing if it's all whitespace.
     public static func context(from text: String?, cut: Bool) -> String? {
         guard var text else { return nil }
         if cut, let r = text.range(of: #"^\S*\s+"#, options: .regularExpression) {
+            text.removeSubrange(r)
+        }
+        guard text.contains(where: { !$0.isWhitespace }) else { return nil }
+        return text
+    }
+
+    /// The same for the text after the cursor: drop a word cut off at the
+    /// end, and nothing if it's all whitespace.
+    public static func following(from text: String?, cut: Bool) -> String? {
+        guard var text else { return nil }
+        if cut, let r = text.range(of: #"\s+\S*$"#, options: .regularExpression) {
             text.removeSubrange(r)
         }
         guard text.contains(where: { !$0.isWhitespace }) else { return nil }
@@ -54,13 +80,16 @@ public enum TextRules {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The message every cleanup backend gets: spelling hints, the text
-    /// before the cursor, then the transcript.
-    public static func cleanupMessage(transcript: String, context: String?, hints: String) -> String {
-        var message = "<transcript>\(transcript)</transcript>"
-        if let context, !context.isEmpty { message = "<preceding_text>\(context)</preceding_text>\n" + message }
-        if !hints.isEmpty { message = "<spelling_hints>\(hints)</spelling_hints>\n" + message }
-        return message
+    /// The message the cleanup model gets: spelling hints, the text before
+    /// the cursor, the text after it, then the transcript.
+    public static func cleanupMessage(transcript: String, context: String?, following: String? = nil,
+                                      hints: String) -> String {
+        var parts: [String] = []
+        if !hints.isEmpty { parts.append("<spelling_hints>\(hints)</spelling_hints>") }
+        if let context, !context.isEmpty { parts.append("<preceding_text>\(context)</preceding_text>") }
+        if let following, !following.isEmpty { parts.append("<following_text>\(following)</following_text>") }
+        parts.append("<transcript>\(transcript)</transcript>")
+        return parts.joined(separator: "\n")
     }
 
     // MARK: Checking the cleanup
@@ -68,7 +97,7 @@ public enum TextRules {
     /// Drops any <think> block and echoed tags a small local model adds.
     public static func stripLocalOutput(_ text: String) -> String {
         var t = text.replacingOccurrences(of: #"(?s)<think>.*?</think>"#, with: "", options: .regularExpression)
-        t = t.replacingOccurrences(of: #"</?(transcript|spelling_hints|preceding_text)>"#, with: "",
+        t = t.replacingOccurrences(of: #"</?(transcript|spelling_hints|preceding_text|following_text)>"#, with: "",
                                    options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }

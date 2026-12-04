@@ -100,7 +100,7 @@ struct SetupView: View {
             }
 
             step(done: trusted, title: "Accessibility",
-                 detail: "To see the dictation key, paste with ⌘V and read the text before the cursor. "
+                 detail: "To see the dictation key, paste with ⌘V and read the text around the cursor. "
                     + "Turn on Dictation in the list that opens.") {
                 if !trusted {
                     Button("Open Settings") {
@@ -271,7 +271,7 @@ struct SettingsView: View {
             }
             Section("Cleanup") {
                 LabeledContent("Model", value: "\(LocalModel.gemma.title), on this Mac")
-                Toggle("Use text before the cursor", isOn: Binding(
+                Toggle("Use text around the cursor", isOn: Binding(
                     get: { cfg.cursorContext }, set: { set("cursor_context", $0) }))
                 Picker("Default level", selection: Binding(
                     get: { cfg.cleanupLevel }, set: { set("cleanup_level", $0.rawValue) })) {

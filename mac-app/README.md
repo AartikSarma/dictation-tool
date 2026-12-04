@@ -21,7 +21,7 @@ cd ~/dictation-tool
 - **Transcription and cleanup:** the app starts `whisper-server` and `llama-server` itself, on 127.0.0.1 ports 8178 and 8179, and stops them when you quit. If something already answers on those ports (a server you started yourself), it uses that instead and leaves it alone.
 - **Models:** reuses what's already in `~/.dictation/models`. Otherwise the setup window downloads them once, with progress: Whisper large-v3-turbo (about 1.6 GB) and Gemma 4 E4B (about 5.4 GB).
 - **Settings files:** `~/.config/dictation/config.json`, the three cleanup prompts (`prompt.md`, `prompt-formal.md`, `prompt-casual.md`) and `vocabulary.txt`. The main keys are in the [top-level README](../README.md#configuration); the app-only ones are below. Changing a setting from the app rewrites `config.json` with its keys sorted.
-- **Pipeline:** vocabulary in the Whisper prompt, the text before the cursor as context for the cleanup, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
+- **Pipeline:** vocabulary in the Whisper prompt, the text before and after the cursor as context for the cleanup, the drift checks, and falling back to the raw transcript when the cleanup fails or takes too long.
 - **Transcription choices:** Parakeet or Whisper, under Transcription in the menu. Parakeet runs `parakeet_server.py`, which ships inside the app, under the Python you installed `parakeet-mlx` into (`~/.dictation/venv` by default, as in [Setting up Parakeet](../README.md#setting-up-parakeet)); the setup window shows the commands. Bundling Python and MLX would add gigabytes to the app, so it doesn't, and Whisper is what works straight after install. Until you choose one in the menu, the app uses Parakeet whenever it's set up and Whisper otherwise, and switches by itself (between dictations) when you finish setting Parakeet up. Switching stops one server and starts the other on the same port.
 - **Cleanup:** Gemma 4 E4B in llama-server, the only cleanup model. Earlier versions also offered Apple's on-device model, Claude Haiku, other local models and no cleanup; the app now removes those settings from `config.json` when it starts.
 - **Cleanup levels:** Standard, Formal or Casual, each with its own prompt file. The default level and a table of per-app levels are in Settings; the menu shows the level for the app in front, sets it for that app, or overrides it for the next dictation only. See [Cleanup levels](../README.md#cleanup-levels).
@@ -61,7 +61,7 @@ cp -R build/Dictation.app /Applications/
 open /Applications/Dictation.app
 ```
 
-The setup window asks for the microphone and Accessibility. Accessibility lets the app see the hotkey, paste with ⌘V and read the text before the cursor; turn on Dictation in the list that opens.
+The setup window asks for the microphone and Accessibility. Accessibility lets the app see the hotkey, paste with ⌘V and read the text around the cursor; turn on Dictation in the list that opens.
 
 ### After a rebuild
 

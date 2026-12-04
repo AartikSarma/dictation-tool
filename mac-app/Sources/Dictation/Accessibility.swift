@@ -52,11 +52,22 @@ enum AX {
         return FocusTarget(pid: app.processIdentifier, window: window)
     }
 
-    /// Up to maxChars characters before the cursor in the focused text field,
-    /// and whether they were cut short. "" when the cursor is at the start;
+    /// What Accessibility can read around the cursor in the focused text
+    /// field. `before` ends at the cursor; `after` starts where the pasted
+    /// text will end (after any selected text, which the paste replaces).
+    /// Each is "" at the edge of the field, and `cut` says it was cut short.
+    struct Surroundings {
+        var before: String
+        var beforeCut: Bool
+        /// nil when the app gives the text before the cursor but not after.
+        var after: String?
+        var afterCut: Bool
+    }
+
+    /// Up to maxBefore characters before the cursor and maxAfter after it.
     /// nil when the app doesn't expose its text this way (many browsers and
     /// Electron apps) or the field is a password field.
-    static func textBeforeCursor(maxChars: Int) -> (text: String, cut: Bool)? {
+    static func textAroundCursor(maxBefore: Int, maxAfter: Int) -> Surroundings? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.25) // don't hang on a busy app
         guard let el = element(attribute(system, kAXFocusedUIElementAttribute)) else { return nil }
@@ -68,30 +79,60 @@ enum AX {
               CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return nil }
         var range = CFRange()
         guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range), range.location >= 0 else { return nil }
-        if range.location == 0 { return ("", false) }
+        let selectionEnd = range.location + max(range.length, 0)
+
+        // The whole value, read once and only if a ranged read fails.
+        var wholeValue: NSString?
+        var triedWhole = false
+        func whole() -> NSString? {
+            if !triedWhole {
+                triedWhole = true
+                wholeValue = (attribute(el, kAXValueAttribute) as? String).map { $0 as NSString }
+            }
+            return wholeValue
+        }
 
         // Accessibility counts in UTF-16 units; close enough for a limit.
-        let start = max(0, range.location - maxChars)
-        var wanted = CFRange(location: start, length: range.location - start)
-        var text: String?
-        if let param = AXValueCreate(.cfRange, &wanted) {
-            var value: CFTypeRef?
-            if AXUIElementCopyParameterizedAttributeValue(
-                el, kAXStringForRangeParameterizedAttribute as CFString, param, &value) == .success {
-                text = value as? String
+        func read(_ location: Int, _ length: Int) -> String? {
+            if length <= 0 { return "" }
+            var wanted = CFRange(location: location, length: length)
+            if let param = AXValueCreate(.cfRange, &wanted) {
+                var value: CFTypeRef?
+                if AXUIElementCopyParameterizedAttributeValue(
+                    el, kAXStringForRangeParameterizedAttribute as CFString, param, &value) == .success,
+                   let text = value as? String {
+                    return text
+                }
+            }
+            guard let ns = whole(), location <= ns.length else { return nil }
+            return ns.substring(with: NSRange(location: location, length: min(length, ns.length - location)))
+        }
+
+        // Before the cursor.
+        let start = max(0, range.location - maxBefore)
+        guard var before = read(start, range.location - start) else { return nil }
+        var beforeCut = start > 0
+        if before.count > maxBefore {
+            before = String(before.suffix(maxBefore))
+            beforeCut = true
+        }
+
+        // After the cursor (or the selection). The field's length comes from
+        // its character count, or from its whole value.
+        var after: String?
+        var afterCut = false
+        let total = (attribute(el, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? whole()?.length
+        if let total {
+            let length = min(maxAfter, max(0, total - selectionEnd))
+            if var text = read(selectionEnd, length) {
+                afterCut = selectionEnd + length < total
+                if text.count > maxAfter {
+                    text = String(text.prefix(maxAfter))
+                    afterCut = true
+                }
+                after = text
             }
         }
-        var cut = start > 0
-        if text == nil, let whole = attribute(el, kAXValueAttribute) as? String {
-            let ns = whole as NSString
-            text = ns.substring(to: min(range.location, ns.length))
-            cut = false
-        }
-        guard var result = text else { return nil }
-        if result.count > maxChars {
-            result = String(result.suffix(maxChars))
-            cut = true
-        }
-        return (result, cut)
+        return Surroundings(before: before, beforeCut: beforeCut, after: after, afterCut: afterCut)
     }
 }

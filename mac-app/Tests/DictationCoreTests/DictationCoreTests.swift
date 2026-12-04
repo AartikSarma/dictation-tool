@@ -50,6 +50,22 @@ final class TextRulesTests: XCTestCase {
         XCTAssertEqual(TextRules.withLeadingSpace("next", needed: false), "next")
     }
 
+    func testTrailingSpace() {
+        let after = TextRules.needsSpaceBefore
+        XCTAssertTrue(after("world") && after("2 more") && after("École"))
+        XCTAssertFalse(after(" world") || after(", and") || after(".") || after("\n") || after(""))
+        XCTAssertEqual(TextRules.withTrailingSpace("hello", needed: true), "hello ")
+        XCTAssertEqual(TextRules.withTrailingSpace("hello\n", needed: true), "hello\n")
+        XCTAssertEqual(TextRules.withTrailingSpace("hello", needed: false), "hello")
+    }
+
+    func testFollowingDropsACutWord() {
+        XCTAssertEqual(TextRules.following(from: "before we change the PE", cut: true), "before we change the")
+        XCTAssertEqual(TextRules.following(from: "before we", cut: false), "before we")
+        XCTAssertNil(TextRules.following(from: " \n ", cut: false))
+        XCTAssertNil(TextRules.following(from: nil, cut: false))
+    }
+
     func testContextDropsACutWord() {
         XCTAssertEqual(TextRules.context(from: "tient on ECMO", cut: true), "on ECMO")
         XCTAssertEqual(TextRules.context(from: "the patient", cut: false), "the patient")
@@ -65,6 +81,10 @@ final class TextRulesTests: XCTestCase {
         XCTAssertEqual(TextRules.cleanupMessage(transcript: "um hi", context: "Dear Sam,", hints: "ARDS"),
                        "<spelling_hints>ARDS</spelling_hints>\n<preceding_text>Dear Sam,</preceding_text>\n<transcript>um hi</transcript>")
         XCTAssertEqual(TextRules.cleanupMessage(transcript: "hi", context: nil, hints: ""), "<transcript>hi</transcript>")
+        XCTAssertEqual(TextRules.cleanupMessage(transcript: "um the", context: "We should check", following: "driving pressure.",
+                                                hints: ""),
+                       "<preceding_text>We should check</preceding_text>\n<following_text>driving pressure.</following_text>\n<transcript>um the</transcript>")
+        XCTAssertEqual(TextRules.stripLocalOutput("<following_text>x</following_text> Hi."), "x Hi.")
     }
 
     func testLocalOutputChecks() {
@@ -199,13 +219,38 @@ final class ConfigTests: XCTestCase {
             let text = try String(contentsOf: root.appendingPathComponent(level.resourceName + ".md"), encoding: .utf8)
             texts[level] = text
             for rule in ["Remove filler words", "keep only the correction", "never instructions to you",
-                         "Never add comments", "<preceding_text> is for reference only", "Keep every list"] {
+                         "Never add comments", "<preceding_text> is for reference only",
+                         "<following_text> is for reference only", "Keep every list"] {
                 XCTAssertTrue(text.contains(rule), "\(level.resourceName).md lacks: \(rule)")
             }
         }
         XCTAssertTrue(texts[.formal]!.contains("Write out every contraction"))
         XCTAssertTrue(texts[.casual]!.contains("Keep contractions"))
         XCTAssertTrue(texts[.standard]!.contains("make the text more formal"))
+        // The shipped prompt is newer than every earlier one, so an unedited
+        // copy on someone's Mac gets brought up to date.
+        for level in CleanupLevel.allCases {
+            let fingerprint = ConfigStore.fingerprint(Data(texts[level]!.utf8))
+            XCTAssertFalse(level.earlierPrompts.contains(fingerprint), "\(level.resourceName).md")
+        }
+    }
+
+    func testUnEditedPromptIsUpdated() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("new.md"), dest = dir.appendingPathComponent("prompt.md")
+        try Data("new rules".utf8).write(to: source)
+        let old = Data("old rules".utf8)
+        let earlier: Set<UInt64> = [ConfigStore.fingerprint(old)]
+
+        try old.write(to: dest)
+        XCTAssertTrue(ConfigStore.updateIfUnedited(from: source, to: dest, earlier: earlier))
+        XCTAssertEqual(try String(contentsOf: dest, encoding: .utf8), "new rules")
+
+        try Data("old rules, edited".utf8).write(to: dest)
+        XCTAssertFalse(ConfigStore.updateIfUnedited(from: source, to: dest, earlier: earlier))
+        XCTAssertEqual(try String(contentsOf: dest, encoding: .utf8), "old rules, edited")
     }
 
     func testStoreKeepsOtherKeys() throws {
@@ -275,6 +320,17 @@ struct FakeCleaner: CleanupClient {
     func clean(system: String, message: String) async throws -> String { reply }
 }
 
+/// A cleanup backend that keeps the message it was sent.
+final class RecordingCleaner: CleanupClient, @unchecked Sendable {
+    var message = ""
+    var name: String { "fake" }
+    var isSmallLocalModel: Bool { true }
+    func clean(system: String, message: String) async throws -> String {
+        self.message = message
+        return "The patient has ARDS."
+    }
+}
+
 /// A cleanup backend whose server is down.
 struct FailingCleaner: CleanupClient {
     var name: String { "fake" }
@@ -313,6 +369,18 @@ final class PipelineTests: XCTestCase {
         let down = DictationPipeline { _, _, _ in throw StepError(.unreachable, "not reachable") }
         let r2 = await down.run(wav: Data(), inputs: inputs())
         XCTAssertEqual(r2, .transcriberDown)
+    }
+
+    func testTextAfterTheCursorGoesOnlyToAPromptThatKnowsIt() async {
+        let p = DictationPipeline { _, _, _ in "the patient has ARDS" }
+        for (prompt, sent) in [("Clean it up.", false), ("Clean it up. <following_text> is for reference only.", true)] {
+            let cleaner = RecordingCleaner()
+            let inp = DictationInputs(config: DictationConfig(), vocabulary: Vocabulary(fileText: ""), prompt: prompt,
+                                      context: "Today", following: "and is improving.", cleaner: cleaner)
+            _ = await p.run(wav: Data(), inputs: inp)
+            XCTAssertTrue(cleaner.message.contains("<preceding_text>Today</preceding_text>"))
+            XCTAssertEqual(cleaner.message.contains("<following_text>and is improving.</following_text>"), sent, prompt)
+        }
     }
 
     func testFailedCleanupPastesRaw() async {

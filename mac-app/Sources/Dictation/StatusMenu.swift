@@ -106,7 +106,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(ActionItem("Sounds", checked: cfg.sounds) { c.set("sounds", !cfg.sounds) })
         menu.addItem(ActionItem("Show overlay", checked: cfg.overlay) { c.set("overlay", !cfg.overlay) })
-        menu.addItem(ActionItem("Use text before cursor", checked: cfg.cursorContext) {
+        menu.addItem(ActionItem("Use text around cursor", checked: cfg.cursorContext) {
             c.set("cursor_context", !cfg.cursorContext)
         })
         menu.addItem(.separator())
